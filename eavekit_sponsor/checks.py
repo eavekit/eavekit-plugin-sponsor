@@ -12,6 +12,7 @@ from eavekit import Refuse
 from .afdian import Refused, Trouble, _open
 
 PNG = b"\x89PNG\r\n\x1a\n"
+PAGE = b"<!doctype html>"[:len(PNG)]
 CLOCK, NO_TOKEN, BAD_SIGN = 400002, 400004, 400005  # 爱发电给的编号
 DEV = "爱发电的开发者页面"
 
@@ -53,7 +54,7 @@ def reach(link: str) -> str:
         if not any(ip_address(x.split("%")[0]).is_global for x in where(urlsplit(link).hostname)):
             return "域名指向内网地址，其他人无法打开，请检查域名解析"
         with _open(urllib.request.Request(link, headers={"User-Agent": "eavekit-sponsor"}), timeout=8) as got:
-            return "" if got.read(len(PNG)) == PNG else "打开的不是感谢卡，请检查地址前缀和网关配置"
+            return "" if got.read(len(PNG)) in (PNG, PAGE) else "打开的不是感谢卡，请检查地址前缀和网关配置"
     except urllib.error.HTTPError as e:
         e.close()
         if 300 <= e.code < 400:
@@ -70,6 +71,13 @@ def reach(link: str) -> str:
 
 def run(book, db) -> dict:
     """逐项查一遍。link 是一张测试用的卡，十几分钟后失效。"""
+    links, plan = book.cards.links, []
+    if links.on and book.conf("user").strip() and book.conf("token").strip():
+        try:
+            links.check(db, settled=False)
+            plan = [item("谢礼页方案", True)]
+        except Refuse as e:
+            plan = [item("谢礼页方案", False, e.why)]
     since, at = book.conf("since").strip(), book.conf("card_at").strip()
     try:
         book.taken(db)
@@ -83,4 +91,5 @@ def run(book, db) -> dict:
     if at:
         why = reach(link) if link else "格式错误，应为 https://thanks.example.com/card"
         card = item("感谢卡地址", not why, why)
-    return {"items": [*account(book), item("赞助起始日期", right, "" if right else "格式应为 2026-01-31" if since else "未填写，填写后才会查询赞助"), listed, card], "link": link}
+    began = item("赞助起始日期", right, "" if right else "格式应为 2026-01-31" if since else "未填写，填写后才会查询赞助")
+    return {"items": [*account(book), began, listed, card, *plan], "link": link}

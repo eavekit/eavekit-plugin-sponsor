@@ -14,6 +14,7 @@ from sqlalchemy import func, insert, select, update
 from . import names, people
 from .afdian import Afdian, Order, Trouble
 from .cards import Cards
+from .gifts import LAMP, Gifts
 from .store import orders as t
 from .store import pulse
 from .told import HIDE, told
@@ -42,10 +43,15 @@ def is_day(day: str) -> bool:
 class Book:
     def __init__(self, kit):
         self.kit, self._one, self.cards = kit, threading.Lock(), Cards(self)
+        self.gifts = Gifts(self)
         self.met = False  # 启动后查过没有
         self.last, self.failed, self.why = 0, 0, ""  # 上次查成是什么时候，连着几次没成，为什么
 
     is_day = staticmethod(is_day)
+
+    @staticmethod
+    def now() -> int:
+        return now_ms()
 
     def conf(self, key: str):
         return self.kit.host.setting(f"sponsor_{key}")
@@ -69,8 +75,12 @@ class Book:
         for key, name in (("since", "赞助起始日期"), ("card", "感谢卡起始日期")):
             if (day := self.conf(key).strip()) and not is_day(day):
                 return f"“{name}”要写成 2026-01-31 这样"
-        if self.conf("card").strip() and not self.cards.home():
+        if (self.conf("card").strip() or self.cards.links.on) and not self.cards.home():
             return "“感谢卡地址前缀”要写成 https://thanks.example.com/card 这样"
+        if self.cards.links.wrong():
+            return "“谢礼页方案”格式错误，请粘贴方案的赞助链接"
+        if (self.conf("card").strip() or self.cards.links.on) and self.gifts.wrong():
+            return "“谢礼档位”格式错误，每项应为“5 感谢卡”这样"
         return "" if self.conf("api").startswith("https://") else "接口地址要以 https:// 开头"
 
     # ---------- 查 ----------
@@ -102,7 +112,7 @@ class Book:
     def tag(self, x: Order) -> str:
         return self.vault.tag("sponsor.order", x.number)
 
-    def keep(self, db, fresh: list[Order], nicks: dict[str, str], floor: int, rule: tuple[str, int]) -> int:
+    def keep(self, db, fresh: list[Order], nicks: dict[str, str], floor: int, rule: tuple[str, int], sent: dict[str, str] | None) -> int:
         """收进来，返回几条。floor 以前下的单不自动处理。"""
         seen = set(db.scalars(select(t.c.tag).where(t.c.tag.in_([self.tag(x) for x in fresh]))))
         rows = []
@@ -112,18 +122,19 @@ class Book:
             quiet = names.closed(x.note, self.conf("hide"))
             nick = nicks.get(x.who, "")
             rows.append({"tag": tag, "day": x.day, "amount": x.amount, "state": "skipped" if quiet else "wait", "held": int(x.at < floor), "at": now_ms(),
+                         "lantern": int(self.cards.links.on and self.gifts.enough(x.each, LAMP)),
                          "who": self.vault.tag("sponsor.who", x.who) if x.who else None,
                          "note": self.vault.seal(USE, x.note[:1000]) if x.note and not quiet else None,
                          "nick": self.vault.seal(NICK, nick) if nick and self.blank(x, rule) and not quiet else None})
         if rows:
             db.execute(insert(t), rows)
-        self.cards.keep(db, fresh, nicks, floor)
+        self.cards.keep(db, fresh, nicks, floor, sent)
         return len(rows)
 
     @contextmanager
-    def alone(self):
-        """连爱发电的事一次只做一件，免得同一张卡发两遍。"""
-        if not self._one.acquire(blocking=False):
+    def alone(self, wait: float = 0):
+        """连爱发电的事一次只做一件，免得同一张卡发两遍。wait 是正忙时最多等几秒。"""
+        if not self._one.acquire(wait > 0, wait if wait > 0 else -1):
             raise Refuse("正在查询爱发电，请几秒后重试", 409)
         try:
             yield
@@ -141,12 +152,16 @@ class Book:
                 found = self.fetch()
                 fresh = self.fresh(db, found, rule)
                 self.kit.host.release(db)
-                nicks = self.afdian.nicks({x.who for x in fresh if x.who and not self._said(x.note) and (self.blank(x, rule) or self.cards.due(x))})
+                nicks = self.afdian.nicks({x.who for x in fresh if x.who and not self._said(x.note) and (self.blank(x, rule) or self.cards.due(x) and not self.cards.links.on)})
+                late = self.cards.late(db, found)
+                self.kit.host.release(db)
+                sent = self.cards.links.match([*fresh, *late.values()])
             except Trouble as e:
                 self.failed, self.why = self.failed + 1, e.whole
                 log.warning("没查成爱发电，第 %s 次：%s", self.failed, e)
                 raise Refuse(e.whole, 502) from None
-            many = self.keep(db, fresh, nicks, floor, rule)
+            many = self.keep(db, fresh, nicks, floor, rule, sent)
+            self.cards.join(db, late, sent)
             db.execute(update(pulse).values(done=now_ms()))
             db.commit()
             self.last, self.failed, self.why = now_ms(), 0, ""
@@ -251,6 +266,11 @@ class Book:
         return {"name": row.name, "date": row.day, **({"amount": row.amount} if row.amount else {}), "way": WAY}
 
     @staticmethod
+    def _lit(row, amount) -> dict:
+        """名单里的灯笼记号。不公开金额的不带，不然看得出是哪一档。撤下来时不看它，站长可能改过。"""
+        return {"lantern": "true"} if row.lantern and amount else {}
+
+    @staticmethod
     def _hold(db, oid: int, state: str):
         row = db.execute(select(t).where(t.c.id == oid).with_for_update()).first()
         if not row or row.state != state:
@@ -264,15 +284,15 @@ class Book:
             raise Refuse(why, 422)
         # 订单号看不出日期的，写收到的那天
         day = row.day or self.kit.host.now().strftime("%Y-%m-%d")
-        self._write(db, people.add, {"name": name, "date": day, **({"amount": row.amount} if amount else {}), "way": WAY}, "赞助名单加一位")
+        self._write(db, people.add, {"name": name, "date": day, **({"amount": row.amount} if amount else {}), "way": WAY, **self._lit(row, amount)}, "赞助名单加一位")
         db.execute(update(t).where(t.c.id == oid).values(state="added", name=name, day=day, amount=row.amount if amount else "", note=None, nick=None, at=now_ms()))
 
     def again(self, db, oid: int) -> None:
         """加过、又在别处没了的，照原样再加一次。例如在发布队列里撤掉了那一件。"""
-        row = self._as_row(self._hold(db, oid, "added"))
+        row = self._as_row(it := self._hold(db, oid, "added"))
         if people.find(self._file(db)[1], row) >= 0:
             raise Refuse("名单中已存在", 409)
-        self._write(db, people.add, row, "赞助名单加一位")
+        self._write(db, people.add, {**row, **self._lit(it, it.amount)}, "赞助名单加一位")
 
     def skip(self, db, oid: int) -> None:
         self._hold(db, oid, "wait")
@@ -312,11 +332,26 @@ class Book:
             taken = {x["name"] for x in people.people(text) if isinstance(x.get("name"), str)}
         except Refuse as e:
             text, taken, why = "", set(), e.why
+        links = self.cards.links
         return {"missing": self.missing(), "auto": self.conf("auto"), "blank": self.conf("blank"), "told": told(self.conf("blank"), self.conf("hide")),
-                "card": self.conf("card").strip(), "by": self.conf("card_by").strip()[:40], "from": self.conf("card_from"), "last": self.last,
-                "error": self.why, "list_error": why,
+                "card": self.conf("card").strip(), "by": self.conf("card_by").strip()[:40], "last": self.last, "error": self.why, "list_error": why,
+                "plans": links.look(db), "fill": self.conf("card_fill"), "tiers": [f"{least} 元：{name}" for least, name in self.gifts.tiers()],
+                "halt": links.halted(db), "reply_error": links.why, "gifts": self.gifts.look(db),
+                "find": self.cards.page("find") if links.on and self.cards.home() else "",
                 "waiting": self.waiting(db, taken), "added": self.added(db, text), "cards": self.cards.look(db)}
 
     def troubles(self, db) -> dict[str, str]:
-        out = {"sponsor afdian": f"查询爱发电失败：{self.why}"} if self.failed >= MANY else {}
-        return out | ({"sponsor cards": f"有 {n} 张感谢卡发送失败，待处理"} if (n := self.cards.stuck(db)) else {})
+        links, out = self.cards.links, {}
+        if self.failed >= MANY:
+            out["sponsor afdian"] = f"查询爱发电失败：{self.why}"
+        if n := self.cards.stuck(db):
+            out["sponsor cards"] = f"有 {n} 张感谢卡待处理"
+        if not links.on:
+            return out
+        if low := links.low(db):
+            out["sponsor links"] = f"有 {len(low)} 个爱发电方案的谢礼页链接不足，请补充"
+        if links.halted(db)["why"]:
+            out["sponsor fill"] = "补充谢礼页链接未成功，已停止自动补充，请到赞助名单页检查"
+        if links.why:
+            out["sponsor replies"] = f"查询爱发电自动回复失败，新的谢礼页暂时没有名称：{links.why}"
+        return out

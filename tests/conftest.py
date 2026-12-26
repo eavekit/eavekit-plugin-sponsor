@@ -6,8 +6,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from eavekit import Kit, Refuse, testing
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from sqlalchemy import insert
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.dml import UpdateBase
 
 from eavekit_sponsor import Sponsor, service
 from eavekit_sponsor.afdian import Afdian as Real
@@ -16,6 +18,7 @@ from eavekit_sponsor.store import pulse
 
 # 能力由假的站点自己给，和真站点在 site.toml 里写 [replace] 一样
 OURS = {"eavekit/eavekit-plugin-safety": "site", "eavekit/eavekit-plugin-publish": "site"}
+PLAN = "ab" * 16
 EVE = 1798128000_000  # 2026-12-25 00:00，北京时间
 LIST = """# 赞助页
 show: true
@@ -78,6 +81,8 @@ class Afdian:
 
     def __init__(self):
         self.orders, self.asked, self.reply = [], [], None  # reply 是 (状态码, 头, 内容)，写了就照着回
+        self.plan = {"plan_id": PLAN, "name": "修一段屋檐", "reply_content": "谢谢！", "replay_random_content": "旧码一\n旧码二"}
+        self.sent, self.wrong = {}, {}  # 每单自动回复了什么；哪个接口照着回什么
         self.nicks, self.told, self.telling = {"secret-user": "爱点灯的人"}, [], None  # telling 是发私信时照着回的，写 "断" 是收到了却不回话
         fake = self
 
@@ -90,7 +95,8 @@ class Afdian:
                     fake.told.append(json.loads(body["params"]))
                     if fake.telling == "断":
                         return
-                status, head, said = (self.path.endswith("/send-msg") and fake.telling) or fake.reply or (200, {}, fake.answer(body, self.path.rsplit("/", 1)[1]))
+                what = self.path.rsplit("/", 1)[1]
+                status, head, said = (what == "send-msg" and fake.telling) or fake.wrong.get(what) or fake.reply or (200, {}, fake.answer(body, what))
                 self.send_response(status)
                 for k, v in head.items():
                     self.send_header(k, v)
@@ -109,10 +115,23 @@ class Afdian:
             return json.dumps({"ec": 400005, "em": "sign validation failed", "data": {"debug": "token-x"}})
         if what == "send-msg":
             return json.dumps({"ec": 200, "em": "ok", "data": {}})
-        page = json.loads(body["params"])["page"]
+        asked = json.loads(body["params"])
+        if what == "query-plan":
+            return json.dumps({"ec": 200, "em": "ok", "data": {"plan": self.plan}})
+        if what == "update-plan-reply":
+            assert set(asked) == {"plan_id", "auto_random_reply", "update_random_reply_type"} and asked["update_random_reply_type"] == "append"
+            self.plan["replay_random_content"] = "\n".join(filter(None, (self.plan["replay_random_content"], asked["auto_random_reply"])))
+            return json.dumps({"ec": 200, "em": "ok", "data": {}})
+        if what == "query-random-reply":
+            got = [{"out_trade_no": x, "content": self.sent[x]} for x in asked["out_trade_no"].split(",") if x in self.sent]
+            return json.dumps({"ec": 200, "em": "ok", "data": {"list": got}})
+        page = asked.get("page")
         if what == "query-sponsor":
             who = [{"user": {"user_id": k, "name": v, "avatar": ""}} for k, v in self.nicks.items()]
             return json.dumps({"ec": 200, "em": "ok", "data": {"list": who[page * 2 - 2:page * 2], "total_count": len(who), "total_page": (len(who) + 1) // 2}})
+        if "out_trade_no" in asked:
+            got = [x for x in self.orders if x["out_trade_no"] == asked["out_trade_no"]]
+            return json.dumps({"ec": 200, "em": "ok", "data": {"list": got, "total_count": len(got), "total_page": 1}})
         rows = sorted(self.orders, key=lambda x: x["out_trade_no"], reverse=True)
         return json.dumps({"ec": 200, "em": "ok", "data": {"list": rows[page * 2 - 2:page * 2], "total_count": len(rows), "total_page": (len(rows) + 1) // 2}})
 
@@ -130,11 +149,34 @@ def content():
     return Content()
 
 
+class Reading(Session):
+    """只能读的连接。"""
+
+    def execute(self, statement, *a, **k):
+        assert not isinstance(statement, UpdateBase) and getattr(statement, "_for_update_arg", None) is None, "GET 请求里写库了"
+        return super().execute(statement, *a, **k)
+
+    def flush(self, *a, **k):
+        assert not (self.new or self.dirty or self.deleted), "GET 请求里写库了"
+        super().flush(*a, **k)
+
+
+class Site(testing.Site):
+    """和正式的后台一样，GET 只给能读的连接。"""
+
+    def db(self):
+        def get(request: Request):
+            with Reading(self.engine()) if request.method == "GET" else self.session() as db:
+                yield db
+
+        return Depends(get)
+
+
 @pytest.fixture
 def lab(tmp_path, afdian, content, monkeypatch):
     # 测试里的假爱发电没有证书
     monkeypatch.setattr(service, "Afdian", lambda _, *who: Real(afdian.url, *who))
-    site = testing.Site(tmp_path)
+    site = Site(tmp_path, {"step_up"})
     site.stored |= {"sponsor_user": "user-x", "sponsor_token": "token-x", "sponsor_since": "2026-12-25"}
     kit = Kit(site, [Sponsor()], {"vault": Safe(), "content": content}, replace=OURS)
     kit.prepare()

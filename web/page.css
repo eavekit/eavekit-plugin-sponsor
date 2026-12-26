@@ -30,4 +30,6 @@
 [data-plugin="sponsor"] .preview { margin: 12px 0 20px; max-width: 480px }
 [data-plugin="sponsor"] .preview img { display: block; width: 100%; height: auto; margin: 0 0 8px; border-radius: var(--round, 6px) }
 [data-plugin="sponsor"] .acts input { flex: 1 1 160px; width: auto }
+[data-plugin="sponsor"] summary { padding: 12px 0; cursor: pointer }
+[data-plugin="sponsor"] input[type="file"] { padding: 8px 14px }
 }
