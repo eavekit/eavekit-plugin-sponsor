@@ -1,0 +1,169 @@
+"""问爱发电有哪些订单、赞助的人叫什么，替站长发私信。令牌只用来算签名，不发出去。
+
+查订单和查赞助者照 https://guide.afdian.com/creator/developer 写的。发私信那里没写，照的是
+https://pkg.go.dev/github.com/niuhuan/afdian-go ，只能发文字。"""
+import hashlib
+import json
+import math
+import re
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
+
+PAGES = 20  # 最多翻几页，一页 50 笔
+BIG = 4_000_000  # 一次回应最多读多少字节
+SAYS = {400001: "爱发电认为请求内容不完整（编号 400001）", 400002: "服务器时间不准确，爱发电拒绝了请求",
+        400004: "爱发电 Token 无效，请到开发者页面检查", 400005: "user_id 或 Token 错误"}
+
+QUIET = {400004, 400005}  # 这两样的原因已经清楚，爱发电的原话里又可能带着算签名的那串字，不显示
+
+
+def clean(text: object) -> str:
+    """坏掉的半个字符存不进数据库，换成问号。"""
+    return str(text or "").encode("utf-8", "replace").decode().replace("\0", "").strip()
+
+
+class Trouble(Exception):
+    """没查成。信息给站长看，不含账号和令牌。said 是爱发电自己的说明，只给页面看，不进日志。"""
+    said = ""
+
+    @property
+    def whole(self) -> str:
+        return f"{self}。爱发电的说明：{self.said}" if self.said else str(self)
+
+
+class Refused(Trouble):
+    """爱发电明白说了不行，这一次肯定没办成。别的 Trouble 可能已经办了，只是没听到回音。code 是爱发电给的编号，没给是 0。"""
+
+    def __init__(self, why: str, code: int = 0, said: str = ""):
+        super().__init__(why)
+        self.code, self.said = code, said
+
+
+@dataclass(frozen=True)
+class Order:
+    number: str
+    day: str  # 2026-12-25，订单号的写法不认得时是空的
+    amount: str
+    note: str
+    who: str  # 对方的 user_id，查昵称和发私信要用
+    each: float  # 平均一个月多少元
+    at: int  # 下单的时刻，毫秒，不认得是 0
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """不跟着跳转：签过名的请求只发给设置里写的那个地址。"""
+
+    def redirect_request(self, *_):
+        return None
+
+
+_open = urllib.request.build_opener(_Stay).open
+
+
+def sign(token: str, user: str, params: str, ts: int) -> str:
+    return hashlib.md5(f"{token}params{params}ts{ts}user_id{user}".encode(), usedforsecurity=False).hexdigest()
+
+
+def moment(number: str) -> datetime | None:
+    """订单号前 14 位是下单的时间，北京时间，例如 20210623213837。"""
+    try:
+        return datetime.strptime(number[:14], "%Y%m%d%H%M%S").replace(tzinfo=timezone(timedelta(hours=8))) if re.match(r"20\d{12}", number, re.ASCII) else None
+    except ValueError:
+        return None
+
+
+def day_of(number: str) -> str:
+    return when.strftime("%Y-%m-%d") if (when := moment(number)) else ""
+
+
+def read(raw: dict) -> Order | None:
+    """只挑出用得到的几样。没付成的、卖东西的、用兑换码的不算赞助。收件人、电话、地址不往外带。"""
+    amount = str(raw.get("total_amount", ""))
+    if raw.get("status") != 2 or raw.get("product_type", 0) != 0 or not re.fullmatch(r"\d{1,7}(\.\d{1,2})?", amount, re.ASCII) or float(amount) == 0:
+        return None
+    number, months = clean(raw["out_trade_no"]), raw.get("month")
+    months = months if type(months) is int and 0 < months <= 120 else 1
+    return Order(number, day_of(number), f"{float(amount):.2f}", clean(raw.get("remark")), clean(raw.get("user_id")), float(amount) / months,
+                 int(when.timestamp() * 1000) if (when := moment(number)) else 0)
+
+
+class Afdian:
+    def __init__(self, base: str, user: str, token: str):
+        self.url, self.user, self.token = f"{base.rstrip('/')}/api/open/", user, token
+
+    def _ask(self, what: str, **told) -> dict:
+        params, ts = json.dumps(told), int(time.time())
+        body = {"user_id": self.user, "params": params, "ts": ts, "sign": sign(self.token, self.user, params, ts)}
+        ask = urllib.request.Request(self.url + what, json.dumps(body).encode(), headers={"Content-Type": "application/json", "User-Agent": "eavekit-sponsor"})
+        try:
+            with _open(ask, timeout=20) as got:
+                said = json.loads(got.read(BIG))
+        except urllib.error.HTTPError as e:
+            e.close()
+            if 300 <= e.code < 400:
+                raise Refused("爱发电接口地址已变更，请检查设置中的接口地址") from None
+            raise (Refused if e.code < 500 and e.code != 408 else Trouble)(f"爱发电回了 {e.code}") from None
+        except (ValueError, RecursionError):
+            raise Trouble("爱发电回的内容看不懂") from None
+        except (OSError, HTTPException):
+            raise Trouble("连不上爱发电") from None
+        code = said.get("ec") if isinstance(said, dict) else None
+        if type(code) is not int:
+            raise Trouble("爱发电回的内容看不懂")
+        if code != 200:
+            raise Refused(SAYS.get(code, f"爱发电拒绝了请求（编号 {code}）"), code, "" if code in QUIET else self._words(said, told))
+        return said.get("data")
+
+    def _words(self, said: dict, told: dict) -> str:
+        """爱发电说为什么不行。账号、令牌、发出去的内容和别的长串都盖掉；debug、request 里有算签名的那串字，不看。"""
+        data = said.get("data")
+        text = "，".join(clean(x) for x in (said.get("em"), data.get("explain") if isinstance(data, dict) else "") if isinstance(x, str) and x.strip())
+        for secret in (self.token, self.user, *map(str, told.values())):
+            text = text.replace(secret, "…") if len(secret) > 3 else text
+        return " ".join(re.sub(r"[\w-]{20,}", "…", text, flags=re.ASCII).split())[:200]
+
+    def _pages(self, what: str, read: Callable, enough: Callable[[list], bool]) -> list:
+        """新的在前，翻到 enough 说够了为止。read 不要的给 None。"""
+        out = []
+        for page in range(1, PAGES + 1):
+            data = self._ask(what, page=page)
+            try:
+                rows, pages = [read(x) for x in data["list"]], data["total_page"]
+                last = not math.isfinite(pages) or page >= pages
+            except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+                raise Trouble("爱发电回的内容看不懂") from None
+            found = [x for x in rows if x]
+            out += found
+            if last or not rows or enough(found):
+                break
+        return out
+
+    def orders(self, enough: Callable[[Order], bool]) -> list[Order]:
+        """翻到有一笔 enough 说够了为止。"""
+        return self._pages("query-order", read, lambda found: any(map(enough, found)))
+
+    def nicks(self, who: set[str]) -> dict[str, str]:
+        """这几个人的昵称。翻完也没有的不在里面。"""
+        left = set(who)
+
+        def met(found: list[tuple[str, str]]) -> bool:
+            left.difference_update(x for x, _ in found)
+            return not left
+
+        got = self._pages("query-sponsor", lambda x: (clean(x["user"]["user_id"]), clean(x["user"]["name"])[:100]), met) if left else []
+        return {x: name for x, name in got if x in who}
+
+    def ping(self) -> None:
+        """只读第一页订单，看账号和接口通不通。"""
+        got = self._ask("query-order", page=1)
+        if not (isinstance(got, dict) and isinstance(got.get("list"), list)):
+            raise Trouble("爱发电回的内容看不懂")
+
+    def tell(self, who: str, text: str) -> None:
+        """以站长的名义发一条私信。抛 Refused 是没发成，抛别的 Trouble 是不知道发没发成。"""
+        self._ask("send-msg", recipient=who, content=text)
