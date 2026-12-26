@@ -1,7 +1,6 @@
 """问爱发电有哪些订单、赞助的人叫什么，替站长发私信。令牌只用来算签名，不发出去。
 
-查订单和查赞助者照 https://guide.afdian.com/creator/developer 写的。发私信那里没写，照的是
-https://pkg.go.dev/github.com/niuhuan/afdian-go ，只能发文字。"""
+接口照 https://afdian.com/p/9c65d9cc617011ed81c352540025c377 写的。私信只能发文字。"""
 import hashlib
 import json
 import math
@@ -53,6 +52,8 @@ class Order:
     who: str  # 对方的 user_id，查昵称和发私信要用
     each: float  # 平均一个月多少元
     at: int  # 下单的时刻，毫秒，不认得是 0
+    plan: str = ""  # 哪个方案，自选金额的是空的
+    months: int = 1
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -89,7 +90,7 @@ def read(raw: dict) -> Order | None:
     number, months = clean(raw["out_trade_no"]), raw.get("month")
     months = months if type(months) is int and 0 < months <= 120 else 1
     return Order(number, day_of(number), f"{float(amount):.2f}", clean(raw.get("remark")), clean(raw.get("user_id")), float(amount) / months,
-                 int(when.timestamp() * 1000) if (when := moment(number)) else 0)
+                 int(when.timestamp() * 1000) if (when := moment(number)) else 0, clean(raw.get("plan_id")), months)
 
 
 class Afdian:
@@ -147,6 +148,14 @@ class Afdian:
         """翻到有一笔 enough 说够了为止。"""
         return self._pages("query-order", read, lambda found: any(map(enough, found)))
 
+    def order(self, number: str) -> Order | None:
+        """按订单号查一笔，没有就是 None。"""
+        data = self._ask("query-order", out_trade_no=number)
+        try:
+            return next((x for x in map(read, data["list"]) if x and x.number == number), None)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise Trouble("爱发电回的内容看不懂") from None
+
     def nicks(self, who: set[str]) -> dict[str, str]:
         """这几个人的昵称。翻完也没有的不在里面。"""
         left = set(who)
@@ -163,6 +172,31 @@ class Afdian:
         got = self._ask("query-order", page=1)
         if not (isinstance(got, dict) and isinstance(got.get("list"), list)):
             raise Trouble("爱发电回的内容看不懂")
+
+    def plan(self, plan: str) -> dict[str, str]:
+        """方案的名字、固定的自动回复和随机回复，只读。看不出随机回复是什么就算没读到，不能当成空的。"""
+        data = self._ask("query-plan", plan_id=plan)
+        got = data.get("plan") if isinstance(data, dict) else None
+        if not isinstance(got, dict) or got.get("plan_id") != plan or not (keys := [k for k in ("replay_random_content", "reply_random_content") if k in got]):
+            raise Trouble("爱发电回的内容看不懂")
+        if not all(isinstance(got.get(k), str | None) for k in (keys[0], "reply_content", "name")):
+            raise Trouble("爱发电回的内容看不懂")
+        return {"name": clean(got.get("name")), "reply": got.get("reply_content") or "", "random": got[keys[0]] or ""}
+
+    def append(self, plan: str, lines: list[str]) -> None:
+        """往随机回复末尾加几行。只有追加这一种写法，固定的自动回复不传，平台就不动它。"""
+        self._ask("update-plan-reply", plan_id=plan, auto_random_reply="\n".join(lines), update_random_reply_type="append")
+
+    def replies(self, numbers: list[str]) -> dict[str, str]:
+        """这几单各发了哪条随机回复。没有的不在里面。"""
+        out = {}
+        for at in range(0, len(numbers), 50):
+            data = self._ask("query-random-reply", out_trade_no=",".join(numbers[at:at + 50]))
+            try:
+                out |= {clean(x["out_trade_no"]): clean(x["content"]) for x in data["list"]}
+            except (KeyError, TypeError):
+                raise Trouble("爱发电回的内容看不懂") from None
+        return {x: text for x, text in out.items() if text and x in numbers}
 
     def tell(self, who: str, text: str) -> None:
         """以站长的名义发一条私信。抛 Refused 是没发成，抛别的 Trouble 是不知道发没发成。"""

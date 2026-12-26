@@ -1,6 +1,6 @@
 [project]
 name = "eavekit-sponsor"
-version = "0.2.4+eave"  # 发版改这里、插件类里的 version、web/package.json 和升级记录，测试会核对四处一样
+version = "0.3.0+eave"  # 发版改这里、插件类里的 version、web/package.json 和升级记录，测试会核对四处一样
 description = "同步爱发电赞助，确认后加入网站赞助名单"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,7 +22,7 @@ build-backend = "setuptools.build_meta"
 packages = ["eavekit_sponsor"]
 
 [tool.setuptools.package-data]
-eavekit_sponsor = ["icon.svg", "letters.bin", "letters.txt", "background.bin", "shots/*"]
+eavekit_sponsor = ["icon.svg", "letters.txt", "*.bin", "gift.css", "shots/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

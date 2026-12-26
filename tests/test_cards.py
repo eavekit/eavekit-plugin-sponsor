@@ -79,6 +79,7 @@ def test_letters():
 # ---------- 发 ----------
 def test_sends_one_card_once(on, afdian):
     c = on.client(None)
+    on.site.stored["sponsor_card_tiers"] = ["66 感谢卡"]
     afdian.orders = [order("20261225010000", amount="66.00"), order("20261225020000", amount="65.99"), order("20261225030000", amount="66.00", month=2),
                      order("20261224030000", amount="66.00")]
     tick(on)
@@ -125,7 +126,7 @@ def test_odd_names_wait(on, owner, afdian):
     assert afdian.told[0]["recipient"] == "b"
     assert owner.post(f"/admin/sponsor/card/{one['id']}/send", json={"name": "小瓦"}).status_code == 409
     with on.site.session() as db:
-        assert on.kit.plugins[0].book.troubles(db) == {"sponsor cards": "有 2 张感谢卡发送失败，待处理"}
+        assert on.kit.plugins[0].book.troubles(db) == {"sponsor cards": "有 2 张感谢卡待处理"}
 
 
 @pytest.mark.parametrize("telling,state", [
@@ -350,3 +351,26 @@ def test_own_address(on, owner, afdian, at, start):
 def test_bad_address(on, owner, at):
     on.site.stored["sponsor_card_at"] = at
     assert "感谢卡地址前缀" in owner.get("/admin/sponsor").json()["missing"]
+
+
+def test_card_follows_tiers(on, afdian):
+    """私信发的卡也按“谢礼档位”，没有单独的门槛；档位写错了先不查。"""
+    tick(on)
+    afdian.orders = [order("20261225010000", "名单：小甲", "4.99", user_id="a"), order("20261225020000", "名单：小乙", "5.00", user_id="b")]
+    on.site.stored["sponsor_card_tiers"] = ["感谢卡"]
+    tick(on)
+    assert afdian.told == [] and rows(on) == []
+    del on.site.stored["sponsor_card_tiers"]
+    tick(on)
+    assert [x["recipient"] for x in afdian.told] == ["b"]
+
+
+def test_lower_tier_after_restart(on, afdian):
+    """升级后门槛变低，以前没送过的只列出来等人看，不会一下子全发出去。"""
+    on.site.stored["sponsor_card_tiers"] = ["66 感谢卡"]
+    afdian.orders = [order("20261225010000", "名单：小乙", "5.00", user_id="b")]
+    tick(on)
+    del on.site.stored["sponsor_card_tiers"]
+    on.kit.plugins[0].setup(on.kit)
+    tick(on)
+    assert afdian.told == [] and [x["state"] for x in rows(on)] == ["wait"]

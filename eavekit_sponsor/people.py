@@ -58,9 +58,9 @@ def _quoted(value: str) -> str:
 
 
 def _line(row: dict) -> str:
-    """不公开金额的，row 里没有 amount。"""
+    """不公开金额的，row 里没有 amount。lantern 是够得上“灯笼”那一档的，网站可以画得特别些。"""
     amount = f", amount: {_quoted(row['amount'])}" if "amount" in row else ""
-    return f"- {{ name: {_quoted(row['name'])}, date: {row['date']}{amount}, way: {row['way']} }}\n"
+    return f"- {{ name: {_quoted(row['name'])}, date: {row['date']}{amount}, way: {row['way']}{', lantern: true' if 'lantern' in row else ''} }}\n"
 
 
 def _checked(text: str, old: dict, rows: list[dict]) -> str:
