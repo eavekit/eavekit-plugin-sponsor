@@ -1,7 +1,7 @@
 // 现成的赞助名单页，在后台安装时由插件管理加载。站点也可以不用它，照 index.js 自己写
 import { h } from 'vue'
 import { createSponsor, sponsorPlugin } from './index.js'
-import { ago, inZone, page } from './parts.js'
+import { ago, hint, inZone, page, size } from './parts.js'
 
 export const createPage = host => {
   inZone(host)
@@ -31,15 +31,15 @@ export const createPage = host => {
   ])
   const HOW = { wait: '待确认', ready: '等待发送', unsure: '发送结果未知', failed: '发送失败', hand: '需要手动发送', sent: '已发送' }
   const copy = (k, x) => async () => { await navigator.clipboard.writeText(x.words); k.say('已复制，请到爱发电发送给对方，然后点击“标为已发送”') }
-  const drop = (k, x) => k.sure(`drop ${x.id}`, '撤销', '撤销后链接失效，且不再发送', '撤销', then(k, () => sponsor.dropCard(x.id), '感谢卡已撤销'))
+  const drop = (k, x) => k.sure(`drop ${x.id}`, '撤销', '撤销后链接失效，且不再发送', '撤销', then(k, () => sponsor.dropCard(x.id), '已撤销感谢卡'))
   const open = x => x.link && h('a', { href: x.link, target: '_blank', rel: 'noopener' }, x.page ? '查看谢礼页' : '查看感谢卡')
   const how = x => [h('small', { class: ['ready', 'sent'].includes(x.state) ? '' : 'bad' }, [HOW[x.state], x.why].filter(Boolean).join('：')), x.said && h('small', `爱发电的说明：${x.said}`)]
   const COPY = '请点击“复制私信”，到爱发电发送给对方，然后点击“标为已发送”'
   const TODO = { failed: COPY, hand: COPY, unsure: '请先到爱发电查看对方是否已收到，再决定是否重新发送' }
   const test = (k, x) => k.row(`card ${x.id}`, '测试感谢卡', [x.day, how(x), x.state === 'failed' && '这是发给你自己的测试，不影响赞助者的感谢卡', open(x)],
-    [k.sure(`drop ${x.id}`, '删除', '删除后链接失效', '删除', then(k, () => sponsor.dropCard(x.id), '测试记录已删除'))])
+    [k.sure(`drop ${x.id}`, '删除', '删除后链接失效', '删除', then(k, () => sponsor.dropCard(x.id), '已删除测试记录'))])
   const card = (k, x) => {
-    const id = `card ${x.id}`, send = then(k, () => sponsor.sendCard(x.id, k.s.names[id]), k.s.plans.length ? '名称已保存' : '已发送'), off = { disabled: !k.s.names[id]?.trim() }
+    const id = `card ${x.id}`, send = then(k, () => sponsor.sendCard(x.id, k.s.names[id]), k.s.plans.length ? '已保存' : '已发送'), off = { disabled: !k.s.names[id]?.trim() }
     return h('li', { key: id }, [
       h('div', { class: 'what' }, [
         h('b', x.name || '昵称未知'), h('small', `${x.amount} 元，${x.day}`),
@@ -91,7 +91,7 @@ export const createPage = host => {
       k.sure(`fill ${x.id}`, '补充 20 条', '将在爱发电方案的随机回复末尾追加 20 条，原有内容不变', '补充', async () => {
         const got = await sponsor.fillLinks(x.id)
         await load(k)
-        if (!got.done) throw new Error('补充未成功，请查看下方说明')
+        if (!got.done) throw new Error('补充失败，请查看下方说明')
         k.say(`已补充，“${title(x, i)}”剩余 ${got.left} 条`)
       }),
       k.act('复制 20 条', async () => {
@@ -103,7 +103,7 @@ export const createPage = host => {
   }
   const plans = k => k.s.plans.length > 0 && [
     h('h3', '谢礼页链接'),
-    h('p', `付款后，爱发电自动回复一条谢礼页链接。自动补充：${k.s.fill ? '已启用' : '未启用，可在设置中打开'}`),
+    h('p', `付款后，爱发电自动回复一条谢礼页链接。自动补充：${k.s.fill ? '已启用' : '未启用，可在设置中启用'}`),
     k.s.halt.why && [h('p', { class: 'bad', role: 'alert' }, k.s.halt.why), k.s.halt.before && k.field('追加前的随机回复', { value: k.s.halt.before, readonly: true, rows: 5 }, 'textarea')],
     k.s.reply_error && h('p', { class: 'bad' }, `查询自动回复失败：${k.s.reply_error}`),
     h('ul', k.s.plans.map((x, i) => plan(k, x, i))),
@@ -130,18 +130,17 @@ export const createPage = host => {
     Object.assign(k.s, { sent: '', picked: 0, turn: k.s.turn + 1, gift: { title: '', least, month: '' } })
     await load(k); k.say(`已上传 ${all.length} 张`)
   }
-  const size = n => n >= 1e5 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
   const gifts = k => {
     const g = k.s.gift, set = key => e => { g[key] = e.target.value }
     return k.s.plans.length > 0 && [
       h('h3', '谢礼页图片'),
       k.s.gifts.length ? h('ul', k.s.gifts.map(x => k.row(`gift ${x.id}`, x.title, [`每月满 ${x.least} 元，${x.month ? `仅限 ${x.month}` : '长期提供'}`, `${x.files} 张，${size(x.size)}`],
-        [k.sure(`gift ${x.id}`, '删除', '赞助者将无法再查看和下载', '删除', then(k, () => sponsor.dropGift(x.id), '已删除'))]))) : k.none('没有图片，谢礼页只显示留言和感谢卡'),
+        [k.sure(`gift ${x.id}`, '删除', '赞助者将无法再查看和下载', '删除', then(k, () => sponsor.dropGift(x.id), '已删除'))]))) : k.none('暂无图片，谢礼页仅显示留言和感谢卡'),
       h('details', [h('summary', '上传图片'),
-        k.field('标题，例如：四时壁纸', { value: g.title, maxlength: 40, onInput: set('title') }),
-        k.field('每月满多少元可见', { type: 'number', min: 0, value: g.least, onInput: set('least') }),
-        k.field('月份，仅提供给当月的赞助者；留空则长期提供', { type: 'month', placeholder: '2027-01', value: g.month, onInput: set('month') }),
-        k.field('图片，可多选，每张不超过 3 MB', { type: 'file', key: k.s.turn, multiple: true, accept: 'image/png,image/jpeg,image/gif,image/webp', onChange: e => { picked = [...e.target.files]; k.s.picked = picked.length } }),
+        k.field('标题', { placeholder: '例如：四时壁纸', value: g.title, maxlength: 40, onInput: set('title') }),
+        k.field('可见金额（每月满多少元）', { type: 'number', min: 0, value: g.least, onInput: set('least') }),
+        k.field('月份', { type: 'month', placeholder: '2027-01', value: g.month, onInput: set('month') }), hint('仅提供给当月的赞助者，留空则长期提供'),
+        k.field('图片', { type: 'file', key: k.s.turn, multiple: true, accept: 'image/png,image/jpeg,image/gif,image/webp', onChange: e => { picked = [...e.target.files]; k.s.picked = picked.length } }), hint('可多选，每张不超过 3 MB'),
         k.main(k.s.sent || '上传', put(k), { disabled: !k.s.picked || !g.title.trim() || g.least === '' })])
     ]
   }
@@ -164,11 +163,11 @@ export const createPage = host => {
       k.s.missing ? h('p', { class: 'none' }, `${k.s.missing}。在设置中填写后，每 10 分钟自动查询爱发电`)
         : h('p', [k.s.last ? `上次查询：${ago(k.s.last)}` : '尚未查询', k.s.auto ? '，无异常的赞助自动加入名单' : '', k.s.blank && `。未填写名称时：${k.s.blank}`]),
       [k.s.error, k.s.list_error].filter(Boolean).map(t => h('p', { class: 'bad' }, t)),
-      h('div', { class: 'acts' }, [!k.s.missing && k.act('立即查询', async () => { const n = await sponsor.fetch(); await load(k); k.say(n ? `新增 ${n} 笔赞助` : '没有新赞助') }),
+      h('div', { class: 'acts' }, [!k.s.missing && k.act('立即查询', async () => { const n = await sponsor.fetch(); await load(k); k.say(n ? `新增 ${n} 笔赞助` : '暂无新赞助') }),
         k.act('测试连接', async () => { k.s.tests = null; k.s.tests = await sponsor.check() })]),
       tested(k),
       h('h3', '待处理'),
-      k.s.waiting.length ? h('ul', k.s.waiting.map(x => one(k, x))) : k.none('没有待处理的赞助'),
+      k.s.waiting.length ? h('ul', k.s.waiting.map(x => one(k, x))) : k.none('暂无待处理的赞助'),
       k.s.added.length > 0 && [h('h3', '最近加入'), h('ul', k.s.added.map(x => k.row(x.id, x.name, [x.amount ? `${x.amount} 元，${x.day}` : `${x.day}，未显示金额`, !x.on && '已不在名单中'],
         x.on ? [k.sure(`down ${x.id}`, '移除', '将从网站名单中移除此名称', '移除', then(k, () => sponsor.down(x.id), '已移除，网站将在几分钟内更新'))] : [k.act('重新加入', then(k, () => sponsor.again(x.id), '已加入名单，网站将在几分钟内更新'))])))],
       h('h3', '爱发电说明文字'),
@@ -194,7 +193,7 @@ export const createNew = host => {
     view: k => k.s.waiting.length + k.s.stuck > 0 && [
       k.s.waiting.length > 0 && h('p', `有 ${k.s.waiting.length} 笔新赞助待处理`),
       k.s.stuck > 0 && h('p', `有 ${k.s.stuck} 张感谢卡待处理`),
-      host.go && h('div', { class: 'acts' }, k.button('查看', () => { k.shut(); host.go('/sponsor') }))
+      host.go && h('div', { class: 'acts' }, k.button('查看全部', () => { k.shut(); host.go('/sponsor') }))
     ]
   })
 }

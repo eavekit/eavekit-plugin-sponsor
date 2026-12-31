@@ -20,7 +20,7 @@ from .cards import CARD, NAME, NOBODY
 from .store import cards
 from .store import gifts as t
 
-LARGE, ALL = 3_000_000, 60_000_000  # 一张最大多少，一共最多多少，字节
+LARGE, ALL = 3 << 20, 60 << 20  # 一张最大多少，一共最多多少，字节
 KINDS = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
 TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 TRIES, EVERYONE, SPAN = 8, 100, 600  # 一个地址、所有人一共，多少秒里最多试几次订单号
@@ -108,9 +108,9 @@ class Gifts:
         if not kind or kind == "webp" and body[8:12] != b"WEBP":
             raise Refuse("仅支持 PNG、JPG、GIF、WebP 图片", 422)
         if len(body) > LARGE:
-            raise Refuse(f"单张图片不能超过 {LARGE // 1_000_000} MB", 413)
+            raise Refuse(f"单张图片不能超过 {LARGE >> 20} MB", 413)
         if (db.scalar(select(func.sum(t.c.size))) or 0) + len(body) > ALL:
-            raise Refuse(f"图片总大小不能超过 {ALL // 1_000_000} MB，请先删除不用的图片", 413)
+            raise Refuse(f"图片总大小不能超过 {ALL >> 20} MB，请先删除不用的图片", 413)
         stem = re.sub(r"[^\w-]+", "-", name.rsplit(".", 1)[0]).strip("-")[:60] or "图片"
         db.execute(insert(t).values(title=title, least=least, month=month, name=f"{stem}.{kind}", ratio=ratio, size=len(body), body=body, at=self.book.now()))
 
@@ -301,7 +301,7 @@ class Gifts:
         if not self.book.cards.links.on:
             raise Refuse("页面不存在", 404)
         if not self.tries.ok(who):
-            raise Refuse("尝试次数过多，请 10 分钟后再试", 429)
+            raise Refuse("尝试次数过多，请 10 分钟后重试", 429)
         number = re.sub(r"\s", "", text)
         if not re.fullmatch(r"\d{20,40}", number, re.ASCII) or not moment(number):
             raise Refuse(LOST, 404)

@@ -49,7 +49,7 @@ def test_will_not_guess(text):
 
 
 def test_full():
-    with pytest.raises(Refuse, match="满了"):
+    with pytest.raises(Refuse, match="已满"):
         add("people:\n" + "  - { name: 甲 }\n" * 200, ROW)
 
 

@@ -1,6 +1,6 @@
 [project]
 name = "eavekit-sponsor"
-version = "0.3.0+eave"  # 发版改这里、插件类里的 version、web/package.json、CHANGELOG.md 和 README.md 的升级记录，测试会核对
+version = "0.3.1+eave"  # 发版改这里、插件类里的 version、web/package.json、CHANGELOG.md 和 README.md 的升级记录，测试会核对
 description = "同步爱发电赞助，确认后加入网站赞助名单"
 readme = "README.md"
 requires-python = ">=3.12"

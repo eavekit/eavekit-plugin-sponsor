@@ -55,8 +55,8 @@ def test_wrong_token(lab, owner):
     assert got["user_id"][0] is got["Token"][0] is False and got["爱发电接口"][0] is True and "typo" not in str(got)
 
 
-@pytest.mark.parametrize("reply,says", [((302, {"Location": "https://elsewhere.example.com"}, ""), "接口地址"), ((500, {}, ""), "500"), ((200, {}, "<html>"), "看不懂"),
-                                        ((200, {}, '{"ec": 200, "data": []}'), "看不懂"), ((200, {}, '{"ec": 400002}'), "时间")])
+@pytest.mark.parametrize("reply,says", [((302, {"Location": "https://elsewhere.example.com"}, ""), "接口地址"), ((500, {}, ""), "500"), ((200, {}, "<html>"), "无法识别"),
+                                        ((200, {}, '{"ec": 200, "data": []}'), "无法识别"), ((200, {}, '{"ec": 400002}'), "时间")])
 def test_wrong_place(lab, owner, afdian, reply, says):
     afdian.reply = reply
     got = ask(owner)
