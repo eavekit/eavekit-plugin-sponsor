@@ -256,7 +256,7 @@ def test_old_backup_sends_nothing_again(on, owner, afdian, content, minutes, res
         on.now[0] += 600_000
     assert len(afdian.told) == 1 and content.text == before
     got = owner.get("/admin/sponsor").json()
-    assert "先核对" in got["waiting"][0]["doubts"][0] and "先核对" in got["cards"][0]["why"]
+    assert "请核对" in got["waiting"][0]["doubts"][0] and "请核对" in got["cards"][0]["why"]
     afdian.orders.append(order("20261225090000", "名单：小乙", "66.00"))  # 之后新来的照常
     tick(on)
     assert len(afdian.told) == 2 and "小乙" in content.text

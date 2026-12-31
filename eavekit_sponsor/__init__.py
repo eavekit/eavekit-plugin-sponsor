@@ -21,7 +21,7 @@ class Sponsor(Plugin):
     title = "赞助名单"
     tags = ("网站", "内容", "通知")
     protocol = "0.1"
-    version = "0.3.0"
+    version = "0.3.1"
     project = "eavekit/eavekit-plugin-sponsor"
     depends = ("eavekit/eavekit-plugin-safety >=0.1,<0.2", "eavekit/eavekit-plugin-publish >=0.2,<0.3")
     needs = ("vault", "content", "step_up")
@@ -43,7 +43,7 @@ class Sponsor(Plugin):
         Setting("sponsor_card", "感谢卡起始日期", "",
                 "选填，留空则不发私信。此日期及之后达到“谢礼档位”中感谢卡金额的赞助自动生成感谢卡，通过你的爱发电账号私信发送链接。填写“谢礼页方案”后不再发送",
                 careful=True),
-        Setting("sponsor_card_at", "感谢卡地址前缀", "", "要送感谢卡才填。最省事是写后台的地址；想用专属的，写成 https://thanks.example.com/card 这样，先照说明在网关加几行",
+        Setting("sponsor_card_at", "感谢卡地址前缀", "", "发送感谢卡时必填，可使用后台地址。使用专属域名时，格式为 https://thanks.example.com/card，并按说明文档配置网关",
                 careful=True),
         Setting("sponsor_card_plan", "谢礼页方案", "", "选填。粘贴方案的赞助链接，多个用逗号分隔。付款后由爱发电自动回复谢礼页链接，不再发送私信。填写后请到赞助名单页补充链接",
                 many=True, careful=True),
@@ -54,10 +54,10 @@ class Sponsor(Plugin):
         Setting("sponsor_card_page", "谢礼页留言", "谢谢你的支持。", "显示在谢礼页上，留空则不显示"),
         Setting("sponsor_card_by", "感谢卡落款", "", "显示在日期之后，最多 12 个汉字；留空则只显示日期。更改后，已发送的感谢卡同步更新"),
         Setting("sponsor_card_words", "感谢卡私信内容", "谢谢你，和我一起修好了这段屋檐。这张卡送给你，点开存下来就行：", "链接会接在后面"),
-        Setting("sponsor_file", "名单文件", "data/sponsor.yml", "网站仓库里的位置，名单写在里面的 people 下面"),
+        Setting("sponsor_file", "名单文件", "data/sponsor.yml", "名单在网站仓库中的位置，写入文件的 people 项"),
         Setting("sponsor_api", "爱发电的接口地址", "https://afdian.com", "仅在爱发电更换域名时修改", careful=True),
     )
-    tasks = (Task("查爱发电的新赞助", "fetch", 10),)
+    tasks = (Task("查询爱发电的新赞助", "fetch", 10),)
     slots = {"monitor.checks": "troubles", "menu.badge": "badge"}
 
     def setup(self, kit):

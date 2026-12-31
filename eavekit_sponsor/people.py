@@ -74,7 +74,7 @@ def add(text: str, row: dict) -> str:
     """加在最后。"""
     old, rows = _load(text), people(text)
     if len(rows) >= MOST:
-        raise Refuse(f"名单满了，最多 {MOST} 位", 409)
+        raise Refuse(f"名单已满，最多 {MOST} 位", 409)
     whole = text if text.endswith("\n") or not text else text + "\n"
     if rows:
         last = _node(whole).value[-1]

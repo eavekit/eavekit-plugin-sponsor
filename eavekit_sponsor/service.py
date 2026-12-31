@@ -25,7 +25,7 @@ WAY = "爱发电"
 USE, NICK = "sponsor.note", "sponsor.nick"  # 加密的用途，定了不能改
 MANY = 6  # 连着几次没查成就提醒，大约一小时
 GAP, LATE = 30 * 60_000, 2 * 3600_000  # 断了多久就当成退回过备份；下单后最多过多久付款
-HELD = "可能处理过，先核对再点"
+HELD = "可能已处理，请核对后再操作"
 RECENT = 20  # 处理过的最多列几条
 
 
@@ -64,7 +64,7 @@ class Book:
     def content(self):
         found = self.kit.service("content")
         if not (found and found.on):
-            raise Refuse("先在发布插件里填好网站仓库", 503)
+            raise Refuse("请先在“发布”的设置中填写网站仓库", 503)
         return found
 
     def missing(self) -> str:
@@ -74,14 +74,14 @@ class Book:
             return f"未填写：{'、'.join(lacks)}"
         for key, name in (("since", "赞助起始日期"), ("card", "感谢卡起始日期")):
             if (day := self.conf(key).strip()) and not is_day(day):
-                return f"“{name}”要写成 2026-01-31 这样"
+                return f"“{name}”格式错误，应为 2026-01-31"
         if (self.conf("card").strip() or self.cards.links.on) and not self.cards.home():
-            return "“感谢卡地址前缀”要写成 https://thanks.example.com/card 这样"
+            return "“感谢卡地址前缀”格式错误，应为 https://thanks.example.com/card"
         if self.cards.links.wrong():
             return "“谢礼页方案”格式错误，请粘贴方案的赞助链接"
         if (self.conf("card").strip() or self.cards.links.on) and self.gifts.wrong():
-            return "“谢礼档位”格式错误，每项应为“5 感谢卡”这样"
-        return "" if self.conf("api").startswith("https://") else "接口地址要以 https:// 开头"
+            return "“谢礼档位”格式错误，每项应为“金额 内容”，例如“5 感谢卡”"
+        return "" if self.conf("api").startswith("https://") else "接口地址须以 https:// 开头"
 
     # ---------- 查 ----------
     def on(self, key: str, day: str) -> bool:
@@ -284,7 +284,7 @@ class Book:
             raise Refuse(why, 422)
         # 订单号看不出日期的，写收到的那天
         day = row.day or self.kit.host.now().strftime("%Y-%m-%d")
-        self._write(db, people.add, {"name": name, "date": day, **({"amount": row.amount} if amount else {}), "way": WAY, **self._lit(row, amount)}, "赞助名单加一位")
+        self._write(db, people.add, {"name": name, "date": day, **({"amount": row.amount} if amount else {}), "way": WAY, **self._lit(row, amount)}, "content: 加入赞助名单")
         db.execute(update(t).where(t.c.id == oid).values(state="added", name=name, day=day, amount=row.amount if amount else "", note=None, nick=None, at=now_ms()))
 
     def again(self, db, oid: int) -> None:
@@ -292,7 +292,7 @@ class Book:
         row = self._as_row(it := self._hold(db, oid, "added"))
         if people.find(self._file(db)[1], row) >= 0:
             raise Refuse("名单中已存在", 409)
-        self._write(db, people.add, {**row, **self._lit(it, it.amount)}, "赞助名单加一位")
+        self._write(db, people.add, {**row, **self._lit(it, it.amount)}, "content: 加入赞助名单")
 
     def skip(self, db, oid: int) -> None:
         self._hold(db, oid, "wait")
@@ -301,7 +301,7 @@ class Book:
     def take_down(self, db, oid: int) -> None:
         """从名单里撤下来，名字也不留。"""
         row = self._hold(db, oid, "added")
-        self._write(db, people.remove, self._as_row(row), "赞助名单撤下一位")
+        self._write(db, people.remove, self._as_row(row), "content: 移出赞助名单")
         db.execute(update(t).where(t.c.id == oid).values(state="skipped", name=None, at=now_ms()))
 
     # ---------- 给站长看的 ----------
@@ -311,7 +311,7 @@ class Book:
             try:
                 got = self.propose(db, row, taken)
             except ValueError:
-                got = {"note": "", "nick": "", "name": "", "doubts": ["留言解不开"]}
+                got = {"note": "", "nick": "", "name": "", "doubts": ["留言无法解密"]}
             out.append({"id": row.id, "day": row.day, "amount": row.amount, **got, "name": got["name"][:100]})
         return out
 
@@ -351,7 +351,7 @@ class Book:
         if low := links.low(db):
             out["sponsor links"] = f"有 {len(low)} 个爱发电方案的谢礼页链接不足，请补充"
         if links.halted(db)["why"]:
-            out["sponsor fill"] = "补充谢礼页链接未成功，已停止自动补充，请到赞助名单页检查"
+            out["sponsor fill"] = "补充谢礼页链接失败，已停止自动补充，请到赞助名单页检查"
         if links.why:
             out["sponsor replies"] = f"查询爱发电自动回复失败，新的谢礼页暂时没有名称：{links.why}"
         return out

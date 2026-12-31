@@ -108,14 +108,14 @@ class Afdian:
             e.close()
             if 300 <= e.code < 400:
                 raise Refused("爱发电接口地址已变更，请检查设置中的接口地址") from None
-            raise (Refused if e.code < 500 and e.code != 408 else Trouble)(f"爱发电回了 {e.code}") from None
+            raise (Refused if e.code < 500 and e.code != 408 else Trouble)(f"爱发电返回错误 {e.code}") from None
         except (ValueError, RecursionError):
-            raise Trouble("爱发电回的内容看不懂") from None
+            raise Trouble("爱发电返回的内容无法识别，请稍后重试") from None
         except (OSError, HTTPException):
-            raise Trouble("连不上爱发电") from None
+            raise Trouble("无法连接爱发电，请稍后重试") from None
         code = said.get("ec") if isinstance(said, dict) else None
         if type(code) is not int:
-            raise Trouble("爱发电回的内容看不懂")
+            raise Trouble("爱发电返回的内容无法识别，请稍后重试")
         if code != 200:
             raise Refused(SAYS.get(code, f"爱发电拒绝了请求（编号 {code}）"), code, "" if code in QUIET else self._words(said, told))
         return said.get("data")

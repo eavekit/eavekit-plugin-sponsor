@@ -21,7 +21,7 @@ NAME, WHO = "sponsor.card", "sponsor.who"  # 加密的用途，定了不能改
 STUCK = ("wait", "unsure", "failed", "hand")
 ALONE = "没有收到带谢礼页链接的自动回复，可以用订单号打开"
 TWICE = "与另一位赞助者收到了相同的链接"
-HELD = "可能发过了，先核对再点"
+HELD = "可能已发送，请核对后再操作"
 RECENT = 20
 ONCE = 20  # 一次最多发几张
 LATE = 48 * 3600_000  # 先用订单号打开的，多久以内还去问平台发了哪条
@@ -168,8 +168,8 @@ class Cards:
         try:
             who = self.book.vault.open(WHO, row.who)
         except ValueError:
-            return self._end(db, cid, "failed", "对方的编号解不开")
-        self._end(db, cid, "unsure", "发到一半断了")
+            return self._end(db, cid, "failed", "对方的编号无法解密")
+        self._end(db, cid, "unsure", "发送中断，无法确认对方是否收到")
         self.book.kit.host.release(db)
         try:
             self.book.afdian.tell(who, self.words(row.key))
@@ -216,7 +216,7 @@ class Cards:
             if why := self.refused(name):
                 raise Refuse(why, 422)
             if not row.who:
-                raise Refuse("爱发电没给对方的编号，只能你自己发", 422)
+                raise Refuse("爱发电未提供对方的编号，请手动发送", 422)
             db.execute(update(t).where(t.c.id == cid).values(name=self.book.vault.seal(NAME, name), state="ready"))
             db.commit()
             self._now(db, cid)

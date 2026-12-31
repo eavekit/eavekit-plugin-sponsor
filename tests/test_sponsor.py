@@ -149,9 +149,9 @@ def test_not_ready(lab, owner, afdian, key, value, says):
 
 
 @pytest.mark.parametrize("reply,says", [
-    ((302, {"Location": "http://127.0.0.1:1/"}, ""), "地址已变更"), ((500, {}, ""), "500"), ((200, {}, "<html>"), "看不懂"), ((200, {}, "[]"), "看不懂"),
-    ((200, {}, '{"ec":200}'), "看不懂"), ((200, {}, '{"ec":200,"data":{"list":[1],"total_page":1}}'), "看不懂"), ((200, {}, '{"ec":400002}'), "时间"),
-    ((200, {}, '{"ec":200,"data":{"list":[1],"total_page":1e999}}'), "看不懂"), ((200, {}, "[" * 99999), "看不懂"),
+    ((302, {"Location": "http://127.0.0.1:1/"}, ""), "地址已变更"), ((500, {}, ""), "500"), ((200, {}, "<html>"), "无法识别"), ((200, {}, "[]"), "无法识别"),
+    ((200, {}, '{"ec":200}'), "无法识别"), ((200, {}, '{"ec":200,"data":{"list":[1],"total_page":1}}'), "无法识别"), ((200, {}, '{"ec":400002}'), "时间"),
+    ((200, {}, '{"ec":200,"data":{"list":[1],"total_page":1e999}}'), "无法识别"), ((200, {}, "[" * 99999), "无法识别"),
 ])
 def test_afdian_acts_up(owner, afdian, reply, says):
     afdian.reply = reply
@@ -318,7 +318,7 @@ def test_one_broken_note_does_not_stop_the_rest(lab, owner, afdian, content):
     lab.site.stored["sponsor_auto"] = True
     tick(lab)
     assert names_up(content) == ["小丙"]
-    assert owner.get("/admin/sponsor").json()["waiting"][0]["doubts"] == ["留言解不开"]
+    assert owner.get("/admin/sponsor").json()["waiting"][0]["doubts"] == ["留言无法解密"]
 
 
 def test_half_a_character(owner, afdian):
