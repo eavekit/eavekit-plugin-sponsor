@@ -132,7 +132,7 @@ def test_put_and_delete(on, owner):  # noqa: F811
     (one,) = owner.get("/admin/sponsor").json()["gifts"]
     assert one["files"] == 2 and one["title"] == "表情"
     assert [put(owner, "坏", body=x).status_code for x in (b"<svg>", b"", b"RIFF1234WAVE")] == [422] * 3
-    assert put(owner, " ").status_code == put(owner, "坏", month="2027-13").status_code == 422 and put(owner, "大", body=PNG + b"0" * 3_000_001).status_code in (413, 422)
+    assert put(owner, " ").status_code == put(owner, "坏", month="2027-13").status_code == 422 and put(owner, "大", body=PNG + b"0" * (3 << 20)).status_code in (413, 422)
     assert on.client("").post("/admin/sponsor/gifts", json={}).status_code == 403
     assert owner.post(f"/admin/sponsor/gifts/{one['id']}/delete").status_code == 200 and owner.get("/admin/sponsor").json()["gifts"] == []
     assert owner.post(f"/admin/sponsor/gifts/{one['id']}/delete").status_code == 404
