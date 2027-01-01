@@ -82,7 +82,8 @@ export const createPage = host => {
   const copied = async (k, text, said) => { try { await navigator.clipboard.writeText(text); k.say(said) } catch { k.say('请手动复制下方的内容') } }
   const title = (x, i) => x.name || `方案 ${i + 1}`
   const check = async k => { const got = await sponsor.links(); await load(k); k.s.found = Object.fromEntries(got.map(x => [x.id, x])) }
-  const dropPlan = (k, id, why) => host.saveSetting && k.sure(`plan ${id}`, '移除', why, '移除', then(k, () => sponsor.dropPlan(id), '已移除方案'))
+  // 设置里一项都不剩时，后端改回发私信，认不出的项也算一项
+  const dropPlan = (k, id, why) => host.saveSetting && k.sure(`plan ${id}`, '移除', `${why}${k.s.card && k.s.plans.length + k.s.plan_wrong.length === 1 ? '。没有其他方案，将恢复通过私信发送感谢卡' : ''}`, '移除', then(k, () => sponsor.dropPlan(id), '已移除方案'))
   const plan = (k, x, i) => {
     const found = k.s.found[x.id], bad = t => h('small', { class: 'bad' }, t)
     return k.row(x.id, title(x, i), [
@@ -100,7 +101,7 @@ export const createPage = host => {
         await load(k)
         await copied(k, k.s.made, '已复制，请粘贴到此方案的随机回复末尾，每行一条，然后点击“检查自动回复”')
       }),
-      dropPlan(k, x.id, `移除后，此方案的新赞助不再提供谢礼页，已有的页面仍可打开。请同时到爱发电删除随机回复中的链接${k.s.card && k.s.plans.length === 1 ? '。没有其他方案，将恢复通过私信发送感谢卡' : ''}`)
+      dropPlan(k, x.id, `移除后，此方案的新赞助不再提供谢礼页，已有的页面仍可打开。请同时到爱发电删除随机回复中的链接`)
     ])
   }
   const plans = k => (host.saveSetting || k.s.plans.length + k.s.plan_wrong.length > 0) && [
