@@ -5,7 +5,7 @@ import { test } from 'node:test'
 // 检查时不装 eavekit-web，给最小的替身。认不认得由框架那边拿真的再查一遍
 const stub = 'data:text/javascript,' + encodeURIComponent('export const definePlugin = x => x')
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (name, at, next) => name === 'eavekit-web' ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(name, at)`))
-const { createSponsor, sponsorPlugin } = await import('./index.js')
+const { createSponsor, planOf, sponsorPlugin } = await import('./index.js')
 
 test('报名字和版本', () => {
   assert.deepEqual(sponsorPlugin(), { name: 'sponsor', protocol: '0.1', blocks: [] })
@@ -32,4 +32,18 @@ test('几个动作', async () => {
   assert.deepEqual(sent, [['/admin/sponsor/fetch'], ['/admin/sponsor/3/add', { name: '小明', amount: true }], ['/admin/sponsor/3/skip'], ['/admin/sponsor/3/down'], ['/admin/sponsor/3/again'],
     ['/admin/sponsor/check'], ['/admin/sponsor/card/preview', { name: '小明', by: '屋檐' }], ['/admin/sponsor/links/check'], ['/admin/sponsor/links', { plan: '方案' }], ['/admin/sponsor/links/fill', { plan: '方案' }],
     ['/admin/sponsor/gifts', { title: '表情', least: 30, month: '', ratio: 100, name: '图.png', data: 'aGk=' }], ['/admin/sponsor/gifts/5/delete'], ['/admin/sponsor/card/try'], ['/admin/sponsor/card/4/send', { name: '小明' }], ['/admin/sponsor/card/4/done'], ['/admin/sponsor/card/4/drop']])
+})
+test('谢礼页方案逐条添加和移除', async () => {
+  const A = 'a1'.repeat(16), B = 'b2'.repeat(16), saved = []
+  const now = { plans: [{ id: A }], plan_wrong: ['写错的'] }
+  const sponsor = createSponsor({ api: { get: async () => now }, saveSetting: async (...what) => { saved.push(what) } })
+  await sponsor.addPlan(` ${B} `)
+  await sponsor.dropPlan('写错的')
+  await sponsor.dropPlan(A)
+  assert.deepEqual(saved, [['sponsor_card_plan', `${A},写错的,${B}`], ['sponsor_card_plan', A], ['sponsor_card_plan', '写错的']])
+  await assert.rejects(sponsor.addPlan(A), /此方案已添加/)
+  await assert.rejects(sponsor.addPlan('修一段屋檐'), /格式错误/)
+  assert.equal(saved.length, 3)
+  assert.equal(planOf(`https://afdian.com/order/create?plan_id=${A}&product_type=0`), A)
+  assert.equal(planOf('https://afdian.com/a/x'), '')
 })

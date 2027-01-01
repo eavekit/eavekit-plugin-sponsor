@@ -23,7 +23,7 @@ BEFORE = "sponsor.before"  # 加密的用途，定了不能改
 
 
 def plan_of(text: str) -> str:
-    """方案的编号。粘贴整条赞助链接也认，认不出是空的。"""
+    """方案的编号。以前存的是整条赞助链接，也认；认不出是空的。"""
     return hit[1] if (hit := PLAN.fullmatch(text.strip())) else ""
 
 
@@ -42,9 +42,9 @@ class Links:
         """认得出的方案，照设置里的次序。"""
         return list(dict.fromkeys(filter(None, map(plan_of, self.book.conf("card_plan") or ()))))
 
-    def wrong(self) -> str:
-        """设置里认不出的那一项。"""
-        return next((x for x in self.book.conf("card_plan") or () if not plan_of(x)), "")
+    def wrong(self) -> list[str]:
+        """设置里认不出的那几项。"""
+        return list(dict.fromkeys(x for x in self.book.conf("card_plan") or () if not plan_of(x)))
 
     # ---------- 链接里的那串字 ----------
     def _mark(self, start: str) -> str:
@@ -72,7 +72,7 @@ class Links:
 
     def able(self, plan: str = "") -> None:
         user, token = self.book.conf("user").strip(), self.book.conf("token").strip()
-        for bad, why in ((not self.on, "请先在设置中填写“谢礼页方案”"), (self.wrong(), "“谢礼页方案”格式错误，请粘贴方案的赞助链接"),
+        for bad, why in ((not self.on, "请先在设置中填写“谢礼页方案”"), (self.wrong(), "“谢礼页方案”格式错误，应为 32 位方案 ID，请移除错误的项后重新添加"),
                          (not self.book.cards.home(), "请先在设置中填写“感谢卡地址前缀”"), (not (user and token), "请先填写 user_id 和 Token"),
                          (plan and plan not in self.plans, "此方案不在设置中，请刷新")):
             if bad:

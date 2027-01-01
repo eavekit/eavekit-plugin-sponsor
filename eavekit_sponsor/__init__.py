@@ -45,7 +45,8 @@ class Sponsor(Plugin):
                 careful=True),
         Setting("sponsor_card_at", "感谢卡地址前缀", "", "发送感谢卡时必填，可使用后台地址。使用专属域名时，格式为 https://thanks.example.com/card，并按说明文档配置网关",
                 careful=True),
-        Setting("sponsor_card_plan", "谢礼页方案", "", "选填。粘贴方案的赞助链接，多个用逗号分隔。付款后由爱发电自动回复谢礼页链接，不再发送私信。填写后请到赞助名单页补充链接",
+        Setting("sponsor_card_plan", "谢礼页方案", "", "选填。填写方案 ID，即方案赞助链接中 plan_id= 后的 32 位字符，多个用逗号分隔，也可在赞助名单页逐条添加和移除。"
+                "付款后由爱发电自动回复谢礼页链接，不再发送私信。填写后请到赞助名单页补充链接",
                 many=True, careful=True),
         Setting("sponsor_card_fill", "自动补充谢礼页链接", False, "启用后，某个方案的链接少于 5 条时，自动在爱发电的随机回复末尾追加 20 条，不更改原有内容", careful=(True,)),
         Setting("sponsor_card_tiers", "谢礼档位", f"5 {CARD}, 15 {WALL}, 88 {LAMP}",

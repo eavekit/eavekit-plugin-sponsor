@@ -78,7 +78,7 @@ class Book:
         if (self.conf("card").strip() or self.cards.links.on) and not self.cards.home():
             return "“感谢卡地址前缀”格式错误，应为 https://thanks.example.com/card"
         if self.cards.links.wrong():
-            return "“谢礼页方案”格式错误，请粘贴方案的赞助链接"
+            return "“谢礼页方案”格式错误，应为 32 位方案 ID，请移除错误的项后重新添加"
         if (self.conf("card").strip() or self.cards.links.on) and self.gifts.wrong():
             return "“谢礼档位”格式错误，每项应为“金额 内容”，例如“5 感谢卡”"
         return "" if self.conf("api").startswith("https://") else "接口地址须以 https:// 开头"
@@ -335,7 +335,7 @@ class Book:
         links = self.cards.links
         return {"missing": self.missing(), "auto": self.conf("auto"), "blank": self.conf("blank"), "told": told(self.conf("blank"), self.conf("hide")),
                 "card": self.conf("card").strip(), "by": self.conf("card_by").strip()[:40], "last": self.last, "error": self.why, "list_error": why,
-                "plans": links.look(db), "fill": self.conf("card_fill"), "tiers": [f"{least} 元：{name}" for least, name in self.gifts.tiers()],
+                "plans": links.look(db), "plan_wrong": links.wrong(), "fill": self.conf("card_fill"), "tiers": [f"{least} 元：{name}" for least, name in self.gifts.tiers()],
                 "halt": links.halted(db), "reply_error": links.why, "gifts": self.gifts.look(db),
                 "find": self.cards.page("find") if links.on and self.cards.home() else "",
                 "waiting": self.waiting(db, taken), "added": self.added(db, text), "cards": self.cards.look(db)}
