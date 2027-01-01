@@ -82,10 +82,11 @@ export const createPage = host => {
   const copied = async (k, text, said) => { try { await navigator.clipboard.writeText(text); k.say(said) } catch { k.say('请手动复制下方的内容') } }
   const title = (x, i) => x.name || `方案 ${i + 1}`
   const check = async k => { const got = await sponsor.links(); await load(k); k.s.found = Object.fromEntries(got.map(x => [x.id, x])) }
+  const dropPlan = (k, id, why) => host.saveSetting && k.sure(`plan ${id}`, '移除', why, '移除', then(k, () => sponsor.dropPlan(id), '已移除方案'))
   const plan = (k, x, i) => {
     const found = k.s.found[x.id], bad = t => h('small', { class: 'bad' }, t)
     return k.row(x.id, title(x, i), [
-      `剩余 ${x.left} 条链接`, x.left < 5 && bad('链接不足，请补充'), found?.others > 0 && `方案中另有 ${found.others} 条其他随机回复，赞助者可能收到那些内容`,
+      `方案 ID：${x.id}`, `剩余 ${x.left} 条链接`, x.left < 5 && bad('链接不足，请补充'), found?.others > 0 && `方案中另有 ${found.others} 条其他随机回复，赞助者可能收到那些内容`,
       found?.used > 0 && bad(`${found.used} 条已使用的链接仍在方案中，可能重复发给其他人，建议到爱发电删除`), found?.twice > 0 && bad(`有 ${found.twice} 条重复的随机回复，请到爱发电删除`)
     ], [
       k.sure(`fill ${x.id}`, '补充 20 条', '将在爱发电方案的随机回复末尾追加 20 条，原有内容不变', '补充', async () => {
@@ -98,18 +99,26 @@ export const createPage = host => {
         k.s.made = (await sponsor.makeLinks(x.id)).join('\n')
         await load(k)
         await copied(k, k.s.made, '已复制，请粘贴到此方案的随机回复末尾，每行一条，然后点击“检查自动回复”')
-      })
+      }),
+      dropPlan(k, x.id, `移除后，此方案的新赞助不再提供谢礼页，已有的页面仍可打开。请同时到爱发电删除随机回复中的链接${k.s.card && k.s.plans.length === 1 ? '。没有其他方案，将恢复通过私信发送感谢卡' : ''}`)
     ])
   }
-  const plans = k => k.s.plans.length > 0 && [
-    h('h3', '谢礼页链接'),
-    h('p', `付款后，爱发电自动回复一条谢礼页链接。自动补充：${k.s.fill ? '已启用' : '未启用，可在设置中启用'}`),
+  const plans = k => (host.saveSetting || k.s.plans.length + k.s.plan_wrong.length > 0) && [
+    h('h3', '谢礼页方案'),
+    h('p', !k.s.plans.length ? '添加方案后，赞助者付款时由爱发电自动回复谢礼页链接，不再发送感谢卡私信' : `付款后，爱发电自动回复一条谢礼页链接。自动补充：${k.s.fill ? '已启用' : '未启用，可在设置中启用'}`),
     k.s.halt.why && [h('p', { class: 'bad', role: 'alert' }, k.s.halt.why), k.s.halt.before && k.field('追加前的随机回复', { value: k.s.halt.before, readonly: true, rows: 5 }, 'textarea')],
     k.s.reply_error && h('p', { class: 'bad' }, `查询自动回复失败：${k.s.reply_error}`),
-    h('ul', k.s.plans.map((x, i) => plan(k, x, i))),
+    h('ul', [...k.s.plans.map((x, i) => plan(k, x, i)), ...k.s.plan_wrong.map(x => k.row(`wrong ${x}`, x, h('small', { class: 'bad' }, '格式错误，应为 32 位方案 ID'), [dropPlan(k, x, '将从设置中移除此项')]))]),
     k.s.made && k.field('新链接，只粘贴一次', { value: k.s.made, readonly: true, rows: 5 }, 'textarea'),
+    host.saveSetting ? [k.field('方案 ID', { value: k.s.plan, autocomplete: 'off', spellcheck: false, onInput: e => { k.s.plan = e.target.value } }), hint('方案赞助链接中 plan_id= 后的 32 位字符')]
+      : k.none('如需添加或移除方案，请更改设置“谢礼页方案”'),
     h('div', { class: 'acts' }, [
-      k.act('检查自动回复', async () => { k.s.made = ''; await check(k); k.say('检查完成') }),
+      host.saveSetting && k.act('添加方案', async () => {
+        await sponsor.addPlan(k.s.plan)
+        k.s.plan = ''
+        await load(k); k.say('已添加方案，请点击“补充 20 条”添加链接')
+      }, { disabled: !k.s.plan.trim() }),
+      k.s.plans.length > 0 && k.act('检查自动回复', async () => { k.s.made = ''; await check(k); k.say('检查完成') }),
       k.s.find && k.act('复制订单号入口', () => copied(k, k.s.find, '已复制。未收到链接的赞助者可通过此地址，用订单号打开自己的谢礼页'))
     ])
   ]
@@ -158,7 +167,7 @@ export const createPage = host => {
     ]
   }
   return page('sponsor', '赞助名单', {
-    state: { missing: '', auto: false, blank: '', told: '', card: '', by: '', tiers: [], plans: [], fill: false, halt: { why: '', before: '' }, reply_error: '', find: '', gifts: [], gift: { title: '', least: 5, month: '' }, found: {}, made: '', picked: 0, sent: '', turn: 0, preview: { open: false, name: '小明', by: '', src: '', why: '' }, tests: null, last: 0, error: '', list_error: '', waiting: [], added: [], cards: [], names: {} }, load, fresh: true, leave: () => clearTimeout(timer),
+    state: { missing: '', auto: false, blank: '', told: '', card: '', by: '', tiers: [], plans: [], plan_wrong: [], plan: '', fill: false, halt: { why: '', before: '' }, reply_error: '', find: '', gifts: [], gift: { title: '', least: 5, month: '' }, found: {}, made: '', picked: 0, sent: '', turn: 0, preview: { open: false, name: '小明', by: '', src: '', why: '' }, tests: null, last: 0, error: '', list_error: '', waiting: [], added: [], cards: [], names: {} }, load, fresh: true, leave: () => clearTimeout(timer),
     view: k => [
       k.s.missing ? h('p', { class: 'none' }, `${k.s.missing}。在设置中填写后，每 10 分钟自动查询爱发电`)
         : h('p', [k.s.last ? `上次查询：${ago(k.s.last)}` : '尚未查询', k.s.auto ? '，无异常的赞助自动加入名单' : '', k.s.blank && `。未填写名称时：${k.s.blank}`]),

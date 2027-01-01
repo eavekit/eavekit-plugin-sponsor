@@ -66,6 +66,18 @@ def test_plan_of():
     assert plan_of("修一段屋檐") == plan_of("https://afdian.com/a/x") == plan_of("") == ""
 
 
+def test_plans_are_ids(on, owner):
+    """只填 ID、以前的整条链接都能读，重复的算一个，认不出的单独列出。"""
+    other = "cd" * 16
+    on.site.stored["sponsor_card_plan"] = f"https://afdian.com/order/create?plan_id={PLAN}&product_type=0,{other},{PLAN},写错的,写错的"
+    got = owner.get("/admin/sponsor").json()
+    assert [x["id"] for x in got["plans"]] == [PLAN, other] and got["plan_wrong"] == ["写错的"] and "32 位方案 ID" in got["missing"]
+    assert owner.post(FILL, json=THIS).status_code == 422
+    on.site.stored["sponsor_card_plan"] = f"{PLAN},{other}"
+    got = owner.get("/admin/sponsor").json()
+    assert got["plan_wrong"] == [] and not got["missing"] and owner.post(FILL, json=THIS).json()["done"]
+
+
 # ---------- 放进方案 ----------
 def test_fill_only_adds(on, owner, afdian):
     assert owner.post(FILL, json=THIS).json() == {"done": True, "left": 20}
