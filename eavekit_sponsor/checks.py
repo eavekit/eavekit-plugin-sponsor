@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from eavekit import Refuse
 
-from .afdian import Refused, Trouble, _open
+from .afdian import Garbled, Refused, Trouble, Unreached, _open
 
 PNG = b"\x89PNG\r\n\x1a\n"
 PAGE = b"<!doctype html>"[:len(PNG)]
@@ -39,7 +39,9 @@ def account(book) -> list[dict]:
             return [item(names[0], False, why), item(names[1], False, why), item(names[2], True)]
         return [*(item(x, None, "接口恢复正常后才能检查") for x in names[:2]), item(names[2], False, "服务器时间不准确，请校准服务器时间" if e.code == CLOCK else e.whole)]
     except Trouble as e:
-        return [*(item(x, None, "接口恢复正常后才能检查") for x in names[:2]), item(names[2], False, f"{str(e).removesuffix('，请稍后重试')}，请检查接口地址，或稍后重试")]
+        whys = {Garbled: "爱发电返回的内容无法识别，请检查接口地址，或稍后重试", Unreached: "无法连接爱发电，请检查接口地址，或稍后重试"}
+        why = whys.get(type(e)) or f"{e}，请检查接口地址，或稍后重试"
+        return [*(item(x, None, "接口恢复正常后才能检查") for x in names[:2]), item(names[2], False, why)]
     return [item(x, True) for x in names]
 
 

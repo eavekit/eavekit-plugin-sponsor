@@ -35,6 +35,20 @@ class Trouble(Exception):
         return f"{self}。爱发电的说明：{self.said}" if self.said else str(self)
 
 
+class Garbled(Trouble):
+    """连上了，返回的不是认得的格式，多半是接口地址不对。"""
+
+    def __init__(self) -> None:
+        super().__init__("爱发电返回的内容无法识别，请稍后重试")
+
+
+class Unreached(Trouble):
+    """没连上。"""
+
+    def __init__(self) -> None:
+        super().__init__("无法连接爱发电，请稍后重试")
+
+
 class Refused(Trouble):
     """爱发电明白说了不行，这一次肯定没办成。别的 Trouble 可能已经办了，只是没听到回音。code 是爱发电给的编号，没给是 0。"""
 
@@ -110,12 +124,12 @@ class Afdian:
                 raise Refused("爱发电接口地址已变更，请检查设置中的接口地址") from None
             raise (Refused if e.code < 500 and e.code != 408 else Trouble)(f"爱发电返回错误 {e.code}") from None
         except (ValueError, RecursionError):
-            raise Trouble("爱发电返回的内容无法识别，请稍后重试") from None
+            raise Garbled() from None
         except (OSError, HTTPException):
-            raise Trouble("无法连接爱发电，请稍后重试") from None
+            raise Unreached() from None
         code = said.get("ec") if isinstance(said, dict) else None
         if type(code) is not int:
-            raise Trouble("爱发电返回的内容无法识别，请稍后重试")
+            raise Garbled()
         if code != 200:
             raise Refused(SAYS.get(code, f"爱发电拒绝了请求（编号 {code}）"), code, "" if code in QUIET else self._words(said, told))
         return said.get("data")
@@ -137,7 +151,7 @@ class Afdian:
                 rows, pages = [read(x) for x in data["list"]], data["total_page"]
                 last = not math.isfinite(pages) or page >= pages
             except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
-                raise Trouble("爱发电返回的内容无法识别，请稍后重试") from None
+                raise Garbled() from None
             found = [x for x in rows if x]
             out += found
             if last or not rows or enough(found):
@@ -154,7 +168,7 @@ class Afdian:
         try:
             return next((x for x in map(read, data["list"]) if x and x.number == number), None)
         except (KeyError, TypeError, ValueError, AttributeError):
-            raise Trouble("爱发电返回的内容无法识别，请稍后重试") from None
+            raise Garbled() from None
 
     def nicks(self, who: set[str]) -> dict[str, str]:
         """这几个人的昵称。翻完也没有的不在里面。"""
@@ -171,16 +185,16 @@ class Afdian:
         """只读第一页订单，看账号和接口通不通。"""
         got = self._ask("query-order", page=1)
         if not (isinstance(got, dict) and isinstance(got.get("list"), list)):
-            raise Trouble("爱发电返回的内容无法识别，请稍后重试")
+            raise Garbled()
 
     def plan(self, plan: str) -> dict[str, str]:
         """方案的名字、固定的自动回复和随机回复，只读。看不出随机回复是什么就算没读到，不能当成空的。"""
         data = self._ask("query-plan", plan_id=plan)
         got = data.get("plan") if isinstance(data, dict) else None
         if not isinstance(got, dict) or got.get("plan_id") != plan or not (keys := [k for k in ("replay_random_content", "reply_random_content") if k in got]):
-            raise Trouble("爱发电返回的内容无法识别，请稍后重试")
+            raise Garbled()
         if not all(isinstance(got.get(k), str | None) for k in (keys[0], "reply_content", "name")):
-            raise Trouble("爱发电返回的内容无法识别，请稍后重试")
+            raise Garbled()
         return {"name": clean(got.get("name")), "reply": got.get("reply_content") or "", "random": got[keys[0]] or ""}
 
     def append(self, plan: str, lines: list[str]) -> None:
@@ -195,7 +209,7 @@ class Afdian:
             try:
                 out |= {clean(x["out_trade_no"]): clean(x["content"]) for x in data["list"]}
             except (KeyError, TypeError):
-                raise Trouble("爱发电返回的内容无法识别，请稍后重试") from None
+                raise Garbled() from None
         return {x: text for x, text in out.items() if text and x in numbers}
 
     def tell(self, who: str, text: str) -> None:

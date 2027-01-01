@@ -19,6 +19,7 @@ from .store import cards as t
 log = logging.getLogger("eavekit.sponsor")
 NAME, WHO = "sponsor.card", "sponsor.who"  # 加密的用途，定了不能改
 STUCK = ("wait", "unsure", "failed", "hand")
+# 下面两句存在 why 列里，也靠它们判断，以前存的都是这两句：只能这样写，改说法和翻译只在显示时换
 ALONE = "没有收到带谢礼页链接的自动回复，可以用订单号打开"
 TWICE = "与另一位赞助者收到了相同的链接"
 HELD = "可能已发送，请核对后再操作"

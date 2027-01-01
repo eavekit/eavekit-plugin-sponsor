@@ -6,6 +6,7 @@ from conftest import EVE, Safe, order
 from sqlalchemy import delete, select, text, update
 
 from eavekit_sponsor import card
+from eavekit_sponsor import cards as made
 from eavekit_sponsor.store import cards, orders, pulse
 from eavekit_sponsor.told import NICK
 
@@ -374,3 +375,8 @@ def test_lower_tier_after_restart(on, afdian):
     on.kit.plugins[0].setup(on.kit)
     tick(on)
     assert afdian.told == [] and [x["state"] for x in rows(on)] == ["wait"]
+
+
+def test_reasons_kept_in_the_table():
+    """库里已经存着这两句，代码也拿它们比较。要改说法或翻译，只在显示的地方换。"""
+    assert (made.ALONE, made.TWICE) == ("没有收到带谢礼页链接的自动回复，可以用订单号打开", "与另一位赞助者收到了相同的链接")

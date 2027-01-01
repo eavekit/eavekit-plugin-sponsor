@@ -63,6 +63,13 @@ def test_wrong_place(lab, owner, afdian, reply, says):
     assert got["爱发电接口"][0] is False and says in got["爱发电接口"][1] and got["user_id"][0] is got["Token"][0] is None
 
 
+def test_cannot_connect(lab, owner, afdian, monkeypatch):
+    def broken(*_, **__):
+        raise OSError
+    monkeypatch.setattr("eavekit_sponsor.afdian._open", broken)
+    assert ask(owner)["爱发电接口"] == (False, "无法连接爱发电，请检查接口地址，或稍后重试")
+
+
 def test_wrong_settings(lab, owner, content, afdian):
     lab.site.stored |= {"sponsor_api": "http://afdian.com", "sponsor_since": "昨天", "sponsor_card_at": "thanks.example.com"}
     content.files.clear()
