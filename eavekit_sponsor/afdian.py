@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 
+from .text import T
+
 PAGES = 20  # 最多翻几页，一页 50 笔
 BIG = 4_000_000  # 一次回应最多读多少字节
-SAYS = {400001: "爱发电认为请求内容不完整（编号 400001）", 400002: "服务器时间不准确，爱发电拒绝了请求",
-        400004: "爱发电 Token 无效，请到开发者页面检查", 400005: "user_id 或 Token 错误"}
+SAYS = {400001: T("afdian.part"), 400002: T("afdian.clock"),
+        400004: T("afdian.token"), 400005: T("afdian.sign")}
 
 QUIET = {400004, 400005}  # 这两样的原因已经清楚，爱发电的原话里又可能带着算签名的那串字，不显示
 
@@ -31,22 +33,27 @@ class Trouble(Exception):
     said = ""
 
     @property
+    def why(self) -> str:
+        """自己写的那句，能换语言。"""
+        return self.args[0]
+
+    @property
     def whole(self) -> str:
-        return f"{self}。爱发电的说明：{self.said}" if self.said else str(self)
+        return T("afdian.whole", why=self.why, said=self.said) if self.said else self.why
 
 
 class Garbled(Trouble):
     """连上了，返回的不是认得的格式，多半是接口地址不对。"""
 
     def __init__(self) -> None:
-        super().__init__("爱发电返回的内容无法识别，请稍后重试")
+        super().__init__(T("afdian.garbled"))
 
 
 class Unreached(Trouble):
     """没连上。"""
 
     def __init__(self) -> None:
-        super().__init__("无法连接爱发电，请稍后重试")
+        super().__init__(T("afdian.away"))
 
 
 class Refused(Trouble):
@@ -121,8 +128,8 @@ class Afdian:
         except urllib.error.HTTPError as e:
             e.close()
             if 300 <= e.code < 400:
-                raise Refused("爱发电接口地址已变更，请检查设置中的接口地址") from None
-            raise (Refused if e.code < 500 and e.code != 408 else Trouble)(f"爱发电返回错误 {e.code}") from None
+                raise Refused(T("afdian.moved")) from None
+            raise (Refused if e.code < 500 and e.code != 408 else Trouble)(T("afdian.status", code=e.code)) from None
         except (ValueError, RecursionError):
             raise Garbled() from None
         except (OSError, HTTPException):
@@ -131,13 +138,14 @@ class Afdian:
         if type(code) is not int:
             raise Garbled()
         if code != 200:
-            raise Refused(SAYS.get(code, f"爱发电拒绝了请求（编号 {code}）"), code, "" if code in QUIET else self._words(said, told))
+            raise Refused(SAYS.get(code, T("afdian.refused", code=code)), code, "" if code in QUIET else self._words(said, told))
         return said.get("data")
 
     def _words(self, said: dict, told: dict) -> str:
         """爱发电说为什么不行。账号、令牌、发出去的内容和别的长串都盖掉；debug、request 里有算签名的那串字，不看。"""
         data = said.get("data")
-        text = "，".join(clean(x) for x in (said.get("em"), data.get("explain") if isinstance(data, dict) else "") if isinstance(x, str) and x.strip())
+        text = "，".join(  # i18n: 爱发电的原话
+            clean(x) for x in (said.get("em"), data.get("explain") if isinstance(data, dict) else "") if isinstance(x, str) and x.strip())
         for secret in (self.token, self.user, *map(str, told.values())):
             text = text.replace(secret, "…") if len(secret) > 3 else text
         return " ".join(re.sub(r"[\w-]{20,}", "…", text, flags=re.ASCII).split())[:200]

@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, insert, select, update
 from .afdian import Order, Refused, Trouble
 from .store import cards, pulse
 from .store import links as t
+from .text import T, again, told
 
 log = logging.getLogger("eavekit.sponsor")
 BATCH, LOW, MOST = 20, 5, 200  # 一次补几条，少于几条提醒，一个方案没用的最多攒几条
@@ -72,9 +73,9 @@ class Links:
 
     def able(self, plan: str = "") -> None:
         user, token = self.book.conf("user").strip(), self.book.conf("token").strip()
-        for bad, why in ((not self.on, "请先在设置中填写“谢礼页方案”"), (self.wrong(), "“谢礼页方案”格式错误，应为 32 位方案 ID，请移除错误的项后重新添加"),
-                         (not self.book.cards.home(), "请先在设置中填写“感谢卡地址前缀”"), (not (user and token), "请先填写 user_id 和 Token"),
-                         (plan and plan not in self.plans, "此方案不在设置中，请刷新")):
+        for bad, why in ((not self.on, T("links.on")), (self.wrong(), T("links.wrong")),
+                         (not self.book.cards.home(), T("card.home")), (not (user and token), T("links.account")),
+                         (plan and plan not in self.plans, T("links.plan"))):
             if bad:
                 raise Refuse(why, 422)
 
@@ -82,7 +83,7 @@ class Links:
         """新做一批，给出整条链接。每次都是新的，免得同一条被贴两遍，发给两个人。"""
         self.able(plan)
         if self.left(db, plan) + BATCH > MOST:
-            raise Refuse(f"未使用的链接过多，每个方案最多 {MOST} 条", 409)
+            raise Refuse(T("links.many", n=MOST), 409)
         keys = [self._new() for _ in range(BATCH)]
         db.execute(insert(t), [{"key": k, "plan": plan, "placed": 0, "at": self.book.now()} for k in keys])
         return [self.book.cards.page(k) for k in keys]
@@ -91,7 +92,7 @@ class Links:
         try:
             got = self.book.afdian.plan(plan)
         except Trouble as e:
-            raise Refuse(f"无法读取爱发电方案：{e.whole}", 502) from None
+            raise Refuse(T("links.read", why=e.whole), 502) from None
         self.names[plan] = got["name"][:60]
         return got
 
@@ -138,14 +139,14 @@ class Links:
                 db.commit()
                 self.refused += 1
                 if self.refused >= MANY:
-                    self._halt(db, f"爱发电连续 {self.refused} 次拒绝追加，方案没有更改：{e.whole}")
-                raise Refuse(f"未能追加，方案没有更改：{e.whole}", 502) from None
+                    self._halt(db, T("halt.refused", n=self.refused, why=e.whole))
+                raise Refuse(T("links.failed", why=e.whole), 502) from None
             except Trouble as e:  # 可能写进去了，读一遍才知道
                 wrong = e.whole
             try:
                 after = self.book.afdian.plan(plan)
             except Trouble as e:
-                self._halt(db, f"已提交追加，但无法确认结果：{wrong or e.whole}。请点击“检查自动回复”核对，不要重复补充", kept)
+                self._halt(db, T("halt.unsure", why=wrong or e.whole), kept)
                 return {"done": False, "left": self.left(db, plan)}
             self.refused = 0
             now = {x.strip() for x in after["random"].splitlines()}
@@ -154,28 +155,29 @@ class Links:
             if done := same and lost <= {*mine, *new} and len(lost) <= SOLD:
                 self._halt(db)
             elif now.isdisjoint(new) and now >= old and same:
-                self._halt(db, "爱发电没有保存新链接，原有内容不变。请改用“复制链接”手动粘贴")
+                self._halt(db, T("halt.lost"))
             else:
                 log.warning("往爱发电方案里追加链接以后，内容和预期不一样")
-                self._halt(db, f"方案内容与预期不符，请到爱发电核对。{'追加前你自己写的随机回复如下，可以粘贴回去' if kept else '缺少的链接可以重新补充'}", kept)
+                self._halt(db, T("halt.odd.kept") if kept else T("halt.odd"), kept)
             return {"done": done, "left": got["left"]}
 
     def _halt(self, db, why: str = "", before: str = "") -> None:
         """记下没成的原因和方案原来的内容，空的就是没事了。会提交。"""
-        told = {"halt": why[:200] or None, "before": self.book.vault.seal(BEFORE, before) if before else None}
-        if not db.execute(update(pulse).values(**told)).rowcount and why:  # 还一次都没查过
-            db.execute(insert(pulse).values(id=1, beat=0, done=0, floor=self.book.now(), mark="", **told))
+        some = {"halt": why[:200] or None, "halted": told(why), "before": self.book.vault.seal(BEFORE, before) if before else None}
+        if not db.execute(update(pulse).values(**some)).rowcount and why:  # 还一次都没查过
+            db.execute(insert(pulse).values(id=1, beat=0, done=0, floor=self.book.now(), mark="", **some))
         db.commit()
 
     def halted(self, db) -> dict:
         """上次追加没成的原因，和追加前的内容。都好就是空的。"""
-        row = db.execute(select(pulse.c.halt, pulse.c.before)).first()
+        row = db.execute(select(pulse.c.halt, pulse.c.halted, pulse.c.before)).first()
         if not row or not row.halt:
             return {"why": "", "before": ""}
+        why = again(row.halt, row.halted)
         try:
-            return {"why": row.halt, "before": self.book.vault.open(BEFORE, row.before) if row.before else ""}
+            return {"why": why, "before": self.book.vault.open(BEFORE, row.before) if row.before else ""}
         except ValueError:
-            return {"why": row.halt, "before": ""}
+            return {"why": why, "before": ""}
 
     def tend(self, db) -> None:
         """打开了自动补充的，快用完就补一批，每次都留操作记录。上次没成的先停着，等站长看过。会提交。"""

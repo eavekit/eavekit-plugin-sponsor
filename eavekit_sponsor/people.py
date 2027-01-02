@@ -7,16 +7,18 @@ import re
 import yaml
 from eavekit import Refuse
 
+from .text import T
+
 KEY, MOST = "people", 200  # 网站的表单最多收 200 位
 EMPTY = re.compile(rf"^{KEY}:[ \t]*(?:\[[ \t]*\]|~|null)?[ \t]*(#.*)?$", re.M)
-ODD = "网站仓库里的赞助名单格式无法识别，请先在“资料”中添加"
+ODD = T("list.odd")
 
 
 def _load(text: str) -> dict:
     try:
         got = yaml.load(text, yaml.BaseLoader)  # noqa: S506  只有文字、列表和键值
     except yaml.YAMLError:
-        raise Refuse("网站仓库里的赞助名单格式错误，请先修正", 422) from None
+        raise Refuse(T("list.bad"), 422) from None
     if not isinstance(got, dict | None):
         raise Refuse(ODD, 422)
     return got or {}
@@ -74,7 +76,7 @@ def add(text: str, row: dict) -> str:
     """加在最后。"""
     old, rows = _load(text), people(text)
     if len(rows) >= MOST:
-        raise Refuse(f"名单已满，最多 {MOST} 位", 409)
+        raise Refuse(T("list.full", n=MOST), 409)
     whole = text if text.endswith("\n") or not text else text + "\n"
     if rows:
         last = _node(whole).value[-1]
@@ -96,7 +98,7 @@ def find(text: str, row: dict) -> int:
 def remove(text: str, row: dict) -> str:
     old, rows, at = _load(text), people(text), find(text, row)
     if at < 0:
-        raise Refuse("名单中已没有此记录", 409)
+        raise Refuse(T("list.gone"), 409)
     node = _node(text)
     start, end = _span(text, node.value[at])
     if len(rows) == 1:

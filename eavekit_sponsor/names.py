@@ -2,12 +2,15 @@
 import re
 import unicodedata
 
+from .text import T
+
 LONG = 20  # 和网站名单的“昵称”一样长
-MARK = re.compile(r"^[ \t]*(?:名单|名字|昵称|署名)[ \t]*[:：][ \t]*(.+)", re.MULTILINE)  # 要写在一行开头，不然“不要写名字：谢谢”也算
-NO = ("不公开", "匿名", "保密", "不用", "不用了", "不要", "不写", "不上", "无", "没有", "算了", "no", "none")  # 默认的不公开写法。站长删掉了，正好写这个的也不自动放
+MARK = re.compile(r"^[ \t]*(?:名单|名字|昵称|署名)[ \t]*[:：][ \t]*(.+)", re.MULTILINE)  # i18n: 认中文留言用。要写在一行开头，不然“不要写名字：谢谢”也算
+NO = ("不公开", "匿名", "保密", "不用", "不用了", "不要", "不写", "不上", "无", "没有", "算了", "no", "none")  # i18n: 认留言用。默认的不公开写法
+# 站长从设置里删掉了，正好写这个的也不自动放
 PAIRS = {"「": "」", "“": "”", "『": "』", "《": "》", "【": "】", '"': '"', "'": "'"}
 LINK = re.compile(r"https?|www\.|://|[a-z0-9-]\.(?:com|cn|net|org|top|xyz|cc|vip|shop|site|club|io|me|tv|info|link|live|app|ru|tk)\b", re.IGNORECASE)
-CONTACT = re.compile(r"微信|扣扣|企鹅号|电话|手机|v信|威信|qq|vx|wx|wechat|telegram|电报")
+CONTACT = re.compile(r"微信|扣扣|企鹅号|电话|手机|v信|威信|qq|vx|wx|wechat|telegram|电报")  # i18n: 认名字用
 
 
 def tidy(name: str) -> str:
@@ -29,7 +32,7 @@ def hides(text: str, ways: list[str]) -> bool:
 
 def closed(note: str, ways: list[str]) -> bool:
     """说好的写法：写了“不公开”就不放。"""
-    return hides(plain(note).removeprefix("名单"), ways) or (hides(picked(note), ways) and not more(note))
+    return hides(plain(note).removeprefix("名单"), ways) or (hides(picked(note), ways) and not more(note))  # i18n: 认留言用
 
 
 def more(note: str) -> bool:
@@ -45,13 +48,13 @@ def plain(text: str) -> str:
 def refused(name: str) -> str:
     """一定不能放的，返回原因。人点了也不行。"""
     if not plain(name):
-        return "名称必须包含文字"
+        return T("name.empty")
     if len(name) > LONG:
-        return f"名称最多 {LONG} 个字"
+        return T("name.long", n=LONG)
     if any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp") and c not in "\u200d" for c in name) or sum(unicodedata.category(c) == "Mn" for c in name) > 3:
-        return "名称包含不可见字符或影响排版的字符"
+        return T("name.odd")
     if LINK.search(unicodedata.normalize("NFKC", name)):
-        return "名称不能包含网址"
+        return T("name.link")
     return ""
 
 
@@ -61,17 +64,17 @@ def doubts(name: str, words: list[str], taken: set[str], ways: list[str]) -> lis
         return [why]
     flat, out = plain(name), []
     if hides(name, [*ways, *NO]):
-        out.append("可能不希望加入名单")
+        out.append(T("doubt.hide"))
     if hit := [w for w in words if (p := plain(w)) and p in flat]:
-        out.append(f"包含需人工确认的关键词：{'、'.join(hit[:3])}")
-    if re.search("[不别勿]|匿名", name) and not hides(name, [*ways, *NO]):
-        out.append("可能表示拒绝")
+        out.append(T("doubt.words", words=hit[:3]))
+    if re.search("[不别勿]|匿名", name) and not hides(name, [*ways, *NO]):  # i18n: 认名字用
+        out.append(T("doubt.no"))
     if CONTACT.search(flat):
-        out.append("可能是联系方式")
+        out.append(T("doubt.contact"))
     if re.search(r"[./\\。]", unicodedata.normalize("NFKC", name)):
-        out.append("包含点号或斜杠，可能是网址")
+        out.append(T("doubt.dots"))
     if re.search(r"\d{6}", flat):
-        out.append("包含较长的数字，可能是联系方式")
+        out.append(T("doubt.digits"))
     if flat in {plain(x) for x in taken}:
-        out.append("名单中已有此名称")
+        out.append(T("doubt.taken"))
     return out

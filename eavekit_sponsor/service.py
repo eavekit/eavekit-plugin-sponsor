@@ -13,19 +13,21 @@ from sqlalchemy import func, insert, select, update
 
 from . import names, people
 from .afdian import Afdian, Order, Trouble
-from .cards import Cards
-from .gifts import LAMP, Gifts
+from .cards import CARD, Cards
+from .gifts import LAMP, NAMED, Gifts
 from .store import orders as t
 from .store import pulse
-from .told import HIDE, told
+from .text import T
+from .told import HIDE, SAID
 from .told import NICK as USE_NICK
+from .told import told as note_for
 
 log = logging.getLogger("eavekit.sponsor")
-WAY = "爱发电"
+WAY = "爱发电"  # i18n: 写进名单文件的值
 USE, NICK = "sponsor.note", "sponsor.nick"  # 加密的用途，定了不能改
 MANY = 6  # 连着几次没查成就提醒，大约一小时
 GAP, LATE = 30 * 60_000, 2 * 3600_000  # 断了多久就当成退回过备份；下单后最多过多久付款
-HELD = "可能已处理，请核对后再操作"
+HELD = T("doubt.held")
 RECENT = 20  # 处理过的最多列几条
 
 
@@ -64,24 +66,24 @@ class Book:
     def content(self):
         found = self.kit.service("content")
         if not (found and found.on):
-            raise Refuse("请先在“发布”的设置中填写网站仓库", 503)
+            raise Refuse(T("repo.first"), 503)
         return found
 
     def missing(self) -> str:
         """还差什么没填，都齐了是空的。"""
-        lacks = [name for key, name in (("user", "user_id"), ("token", "Token"), ("since", "赞助起始日期")) if not self.conf(key).strip()]
+        lacks = [name for key, name in (("user", "user_id"), ("token", "Token"), ("since", T("set.since"))) if not self.conf(key).strip()]
         if lacks:
-            return f"未填写：{'、'.join(lacks)}"
-        for key, name in (("since", "赞助起始日期"), ("card", "感谢卡起始日期")):
+            return T("lacks", names=lacks)
+        for key, name in (("since", T("set.since")), ("card", T("set.card"))):
             if (day := self.conf(key).strip()) and not is_day(day):
-                return f"“{name}”格式错误，应为 2026-01-31"
+                return T("bad.day", name=name)
         if (self.conf("card").strip() or self.cards.links.on) and not self.cards.home():
-            return "“感谢卡地址前缀”格式错误，应为 https://thanks.example.com/card"
+            return T("bad.at")
         if self.cards.links.wrong():
-            return "“谢礼页方案”格式错误，应为 32 位方案 ID，请移除错误的项后重新添加"
+            return T("links.wrong")
         if (self.conf("card").strip() or self.cards.links.on) and self.gifts.wrong():
-            return "“谢礼档位”格式错误，每项应为“金额 内容”，例如“5 感谢卡”"
-        return "" if self.conf("api").startswith("https://") else "接口地址须以 https:// 开头"
+            return T("bad.tiers", card=CARD)
+        return "" if self.conf("api").startswith("https://") else T("bad.api")
 
     # ---------- 查 ----------
     def on(self, key: str, day: str) -> bool:
@@ -135,7 +137,7 @@ class Book:
     def alone(self, wait: float = 0):
         """连爱发电的事一次只做一件，免得同一张卡发两遍。wait 是正忙时最多等几秒。"""
         if not self._one.acquire(wait > 0, wait if wait > 0 else -1):
-            raise Refuse("正在查询爱发电，请几秒后重试", 409)
+            raise Refuse(T("busy"), 409)
         try:
             yield
         finally:
@@ -212,9 +214,9 @@ class Book:
         # 换成用昵称之前收进来的，那时的说明没这么写，也等人点。刚换、还没查过的，pulse 里记的是旧的
         was = db.execute(select(pulse.c.blank, pulse.c.since)).first()
         if name and not said and not (was and was.blank == rule == USE_NICK and row.at >= was.since):
-            doubts.append("未填写名称，使用爱发电昵称")
+            doubts.append(T("doubt.nick"))
         if name and names.more(note):
-            doubts.append("留言包含其他内容，请确认对方是否愿意公开")
+            doubts.append(T("doubt.more"))
         if row.held:
             doubts.append(HELD)
         return {"note": note, "nick": nick, "name": names.tidy(name), "doubts": doubts}
@@ -244,11 +246,11 @@ class Book:
         path = self.conf("file").strip()
         got = self.content.read(db, path)
         if got is None:
-            raise Refuse(f"网站仓库中没有 {path}", 422)
+            raise Refuse(T("file.none", path=path), 422)
         try:
             return path, got.decode("utf-8"), sha256(got).hexdigest()[:16]
         except UnicodeDecodeError:
-            raise Refuse(f"网站仓库里的 {path} 不是 UTF-8 编码", 422) from None
+            raise Refuse(T("file.utf8", path=path), 422) from None
 
     def taken(self, db) -> set[str]:
         return {x["name"] for x in people.people(self._file(db)[1]) if isinstance(x.get("name"), str)}
@@ -274,7 +276,7 @@ class Book:
     def _hold(db, oid: int, state: str):
         row = db.execute(select(t).where(t.c.id == oid).with_for_update()).first()
         if not row or row.state != state:
-            raise Refuse("此赞助已处理，请刷新", 409)
+            raise Refuse(T("handled"), 409)
         return row
 
     def add(self, db, oid: int, name: str, amount: bool = True) -> None:
@@ -284,15 +286,15 @@ class Book:
             raise Refuse(why, 422)
         # 订单号看不出日期的，写收到的那天
         day = row.day or self.kit.host.now().strftime("%Y-%m-%d")
-        self._write(db, people.add, {"name": name, "date": day, **({"amount": row.amount} if amount else {}), "way": WAY, **self._lit(row, amount)}, "content: 加入赞助名单")
+        self._write(db, people.add, {"name": name, "date": day, **({"amount": row.amount} if amount else {}), "way": WAY, **self._lit(row, amount)}, T("msg.add"))
         db.execute(update(t).where(t.c.id == oid).values(state="added", name=name, day=day, amount=row.amount if amount else "", note=None, nick=None, at=now_ms()))
 
     def again(self, db, oid: int) -> None:
         """加过、又在别处没了的，照原样再加一次。例如在发布队列里撤掉了那一件。"""
         row = self._as_row(it := self._hold(db, oid, "added"))
         if people.find(self._file(db)[1], row) >= 0:
-            raise Refuse("名单中已存在", 409)
-        self._write(db, people.add, {**row, **self._lit(it, it.amount)}, "content: 加入赞助名单")
+            raise Refuse(T("there"), 409)
+        self._write(db, people.add, {**row, **self._lit(it, it.amount)}, T("msg.add"))
 
     def skip(self, db, oid: int) -> None:
         self._hold(db, oid, "wait")
@@ -301,7 +303,7 @@ class Book:
     def take_down(self, db, oid: int) -> None:
         """从名单里撤下来，名字也不留。"""
         row = self._hold(db, oid, "added")
-        self._write(db, people.remove, self._as_row(row), "content: 移出赞助名单")
+        self._write(db, people.remove, self._as_row(row), T("msg.remove"))
         db.execute(update(t).where(t.c.id == oid).values(state="skipped", name=None, at=now_ms()))
 
     # ---------- 给站长看的 ----------
@@ -311,7 +313,7 @@ class Book:
             try:
                 got = self.propose(db, row, taken)
             except ValueError:
-                got = {"note": "", "nick": "", "name": "", "doubts": ["留言无法解密"]}
+                got = {"note": "", "nick": "", "name": "", "doubts": [T("doubt.sealed")]}
             out.append({"id": row.id, "day": row.day, "amount": row.amount, **got, "name": got["name"][:100]})
         return out
 
@@ -333,9 +335,11 @@ class Book:
         except Refuse as e:
             text, taken, why = "", set(), e.why
         links = self.cards.links
-        return {"missing": self.missing(), "auto": self.conf("auto"), "blank": self.conf("blank"), "told": told(self.conf("blank"), self.conf("hide")),
+        return {"missing": self.missing(), "auto": self.conf("auto"), "blank": SAID.get(self.conf("blank"), self.conf("blank")),
+                "told": note_for(self.conf("blank"), self.conf("hide")),
                 "card": self.conf("card").strip(), "by": self.conf("card_by").strip()[:40], "last": self.last, "error": self.why, "list_error": why,
-                "plans": links.look(db), "plan_wrong": links.wrong(), "fill": self.conf("card_fill"), "tiers": [f"{least} 元：{name}" for least, name in self.gifts.tiers()],
+                "plans": links.look(db), "plan_wrong": links.wrong(), "fill": self.conf("card_fill"),
+                "tiers": [T("tier", least=least, name=NAMED.get(name, name)) for least, name in self.gifts.tiers()],
                 "halt": links.halted(db), "reply_error": links.why, "gifts": self.gifts.look(db),
                 "find": self.cards.page("find") if links.on and self.cards.home() else "",
                 "waiting": self.waiting(db, taken), "added": self.added(db, text), "cards": self.cards.look(db)}
@@ -343,15 +347,15 @@ class Book:
     def troubles(self, db) -> dict[str, str]:
         links, out = self.cards.links, {}
         if self.failed >= MANY:
-            out["sponsor afdian"] = f"查询爱发电失败：{self.why}"
+            out["sponsor afdian"] = T("trouble.afdian", why=self.why)
         if n := self.cards.stuck(db):
-            out["sponsor cards"] = f"有 {n} 张感谢卡待处理"
+            out["sponsor cards"] = T("trouble.cards", n=n)
         if not links.on:
             return out
         if low := links.low(db):
-            out["sponsor links"] = f"有 {len(low)} 个爱发电方案的谢礼页链接不足，请补充"
+            out["sponsor links"] = T("trouble.links", n=len(low))
         if links.halted(db)["why"]:
-            out["sponsor fill"] = "补充谢礼页链接失败，已停止自动补充，请到赞助名单页检查"
+            out["sponsor fill"] = T("trouble.fill")
         if links.why:
-            out["sponsor replies"] = f"查询爱发电自动回复失败，新的谢礼页暂时没有名称：{links.why}"
+            out["sponsor replies"] = T("trouble.replies", why=links.why)
         return out

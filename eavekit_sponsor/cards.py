@@ -15,21 +15,28 @@ from . import card, names
 from .afdian import Order, Refused, Trouble
 from .links import SOON, Links
 from .store import cards as t
+from .text import T, again, join, told
 
 log = logging.getLogger("eavekit.sponsor")
 NAME, WHO = "sponsor.card", "sponsor.who"  # 加密的用途，定了不能改
 STUCK = ("wait", "unsure", "failed", "hand")
-# 下面两句存在 why 列里，也靠它们判断，以前存的都是这两句：只能这样写，改说法和翻译只在显示时换
-ALONE = "没有收到带谢礼页链接的自动回复，可以用订单号打开"
-TWICE = "与另一位赞助者收到了相同的链接"
-HELD = "可能已发送，请核对后再操作"
+# 下面三句存在 why 列里，也靠它们判断，以前存的都是这几句：只能这样写，改说法和翻译只在显示时换
+ALONE = "没有收到带谢礼页链接的自动回复，可以用订单号打开"  # i18n: 存库的值
+TWICE = "与另一位赞助者收到了相同的链接"  # i18n: 同上
+HELD = "可能已发送，请核对后再操作"  # i18n: 同上
+WHY = {ALONE: T("why.alone"), TWICE: T("why.twice"), HELD: T("why.held")}
 RECENT = 20
 ONCE = 20  # 一次最多发几张
 LATE = 48 * 3600_000  # 先用订单号打开的，多久以内还去问平台发了哪条
-NOBODY = "路过的人"
-CARD = "感谢卡"  # 在“谢礼档位”里的叫法
+NOBODY = "路过的人"  # i18n: 存库、画在卡上的名字
+CARD = "感谢卡"  # i18n: 设置里的写法。在“谢礼档位”里的叫法
 FREE = "0.00"  # 测试发的，金额写成这样。真赞助没有 0 元的
 TRY = 600_000  # 测试用的那张卡，地址多久换一次，毫秒
+
+
+def shown(row) -> str:
+    """没成的原因，给人看的。"""
+    return (WHY.get(row.why) or again(row.why, row.other)) if row.why else ""
 
 
 def now_ms() -> int:
@@ -142,8 +149,8 @@ class Cards:
         if why := names.refused(name):
             return why
         if odd := card.lacks(name):
-            return f"感谢卡字体不支持：{odd[:5]}"
-        return "" if card.fits(name) else "名称过长，无法显示在感谢卡上"
+            return T("card.font", odd=odd[:5])
+        return "" if card.fits(name) else T("card.long")
 
     def doubted(self, name: str) -> bool:
         return bool(names.doubts(name, self.book.conf("words"), set(), self.book.conf("hide")))
@@ -169,23 +176,23 @@ class Cards:
         try:
             who = self.book.vault.open(WHO, row.who)
         except ValueError:
-            return self._end(db, cid, "failed", "对方的编号无法解密")
-        self._end(db, cid, "unsure", "发送中断，无法确认对方是否收到")
+            return self._end(db, cid, "failed", T("card.who"))
+        self._end(db, cid, "unsure", T("card.cut"))
         self.book.kit.host.release(db)
         try:
             self.book.afdian.tell(who, self.words(row.key))
         except Refused as e:
             log.warning("第 %s 张感谢卡没发成：%s", cid, e)
-            return self._end(db, cid, "failed", str(e), e.said)
+            return self._end(db, cid, "failed", e.why, e.said)
         except Trouble as e:
             log.warning("第 %s 张感谢卡不知道发没发成：%s", cid, e)
-            return self._end(db, cid, "unsure", str(e))
+            return self._end(db, cid, "unsure", e.why)
         return self._end(db, cid, "sent")
 
     @staticmethod
     def _end(db, cid: int, state: str, why: str = "", said: str = "") -> str:
         """记下结果。正发着被撤掉的，撤掉说了算。"""
-        db.execute(update(t).where(t.c.id == cid, t.c.state != "gone").values(state=state, why=why[:60], said=said or None, at=now_ms(),
+        db.execute(update(t).where(t.c.id == cid, t.c.state != "gone").values(state=state, why=why[:60], other=told(why), said=said or None, at=now_ms(),
                                                                                    **({"who": None} if state == "sent" else {})))
         db.commit()
         return state
@@ -193,19 +200,19 @@ class Cards:
     def _hold(self, db, cid: int, *states: str):
         row = db.execute(select(t).where(t.c.id == cid).with_for_update()).first()
         if not row or row.state not in states:
-            raise Refuse("此感谢卡已处理，请刷新", 409)
+            raise Refuse(T("card.handled"), 409)
         return row
 
     def _able(self) -> None:
-        if why := self.book.missing() or ("" if self.home() else "请先在设置中填写“感谢卡地址前缀”"):
+        if why := self.book.missing() or ("" if self.home() else T("card.home")):
             raise Refuse(why, 422)
 
     def _now(self, db, cid: int) -> None:
         state = self._send(db, cid)
         if state != "sent":
-            row = db.execute(select(t.c.why, t.c.said).where(t.c.id == cid)).one()
-            why = f"{row.why}。爱发电的说明：{row.said}" if row.said else row.why
-            raise Refuse(f"发送失败：{why}" if state == "failed" else f"发送结果未知：{why}", 502)
+            row = db.execute(select(t.c.why, t.c.other, t.c.said).where(t.c.id == cid)).one()
+            why = T("afdian.whole", why=shown(row), said=row.said) if row.said else shown(row)
+            raise Refuse(T("card.failed", why=why) if state == "failed" else T("card.unsure", why=why), 502)
 
     def send(self, db, cid: int, name: str) -> None:
         """站长点的：换个名字，或者再发一次。会提交。"""
@@ -217,7 +224,7 @@ class Cards:
             if why := self.refused(name):
                 raise Refuse(why, 422)
             if not row.who:
-                raise Refuse("爱发电未提供对方的编号，请手动发送", 422)
+                raise Refuse(T("card.nowho"), 422)
             db.execute(update(t).where(t.c.id == cid).values(name=self.book.vault.seal(NAME, name), state="ready"))
             db.commit()
             self._now(db, cid)
@@ -263,16 +270,16 @@ class Cards:
 
     def picture(self, db, key: str) -> bytes:
         if not re.fullmatch(r"[\w-]{22}", key, re.ASCII):
-            raise Refuse("感谢卡不存在", 404)
+            raise Refuse(T("card.none"), 404)
         if key in self._samples():
             return card.draw(NOBODY, self._today(), self.book.conf("card_by"))
         row = db.execute(select(t.c.name, t.c.day, t.c.state, t.c.months).where(t.c.key == key)).first()
         if not row or row.months or row.state in ("wait", "gone"):  # 有谢礼页的，图从那边给，要看档位
-            raise Refuse("感谢卡不存在", 404)
+            raise Refuse(T("card.none"), 404)
         try:
             return card.draw(self.book.vault.open(NAME, row.name), row.day, self.book.conf("card_by"))
         except ValueError:
-            raise Refuse("感谢卡不存在", 404) from None
+            raise Refuse(T("card.none"), 404) from None
 
     def look(self, db) -> list[dict]:
         """没发出去的全列，发了的列最近几张。"""
@@ -285,7 +292,7 @@ class Cards:
             except ValueError:
                 name = ""
             out.append({"id": row.id, "name": name, "day": row.day, "amount": row.amount, "test": row.amount == FREE, "state": row.state, "page": bool(row.months),
-                        "said": row.said or "", "why": "；".join(filter(None, (row.why, self.refused(name)))),
+                        "said": row.said or "", "why": join((shown(row), self.refused(name)), T("semi")),
                         "link": self._where(row) if (row.state != "wait" or row.months) and self.home() else "", "words": self.words(row.key) if self.home() else ""})
         return out
 
