@@ -2,7 +2,7 @@ from base64 import b64encode
 from typing import Annotated, Any
 from urllib.parse import parse_qs, quote
 
-from eavekit import Refuse, public
+from eavekit import Refuse, i18n, public
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from . import checks, pages
 from .service import Book
+from .text import T
 
 QUIET = {"X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
 
@@ -57,7 +58,7 @@ def build(host, book: Book) -> APIRouter:
     @api.get("/admin/sponsor")
     def look(me: Me, db: Db):
         """等着看的赞助，和最近加进名单的"""
-        return book.look(db)
+        return i18n.local(book.look(db))
 
     @api.post("/admin/sponsor/fetch")
     def fetch(me: Me, db: Db):
@@ -99,7 +100,7 @@ def build(host, book: Book) -> APIRouter:
     @api.post("/admin/sponsor/check")
     def check(me: Me, db: Db):
         """逐项测试连接，不改数据，也不发私信"""
-        return checks.run(book, db)
+        return i18n.local(checks.run(book, db))
 
     @api.post("/admin/sponsor/card/preview")
     def preview(body: Drawn, me: Me):
@@ -122,7 +123,7 @@ def build(host, book: Book) -> APIRouter:
     @api.post("/admin/sponsor/links/fill")
     def fill(body: Plan, request: Request, me: Me, db: Db):
         """往一个方案的随机回复末尾追加一批链接，不覆盖原有内容"""
-        host.step_up(db, request, me, "更改爱发电方案的自动回复")
+        host.step_up(db, request, me, T("step.fill"))
         host.audit(db, me, "sponsor.links.fill", body.plan)
         db.commit()
         return cards.links.fill(db, body.plan)
@@ -180,7 +181,7 @@ def build(host, book: Book) -> APIRouter:
     def find():
         """用订单号打开谢礼页的表单"""
         if not cards.links.on:
-            return page(pages.lost("页面不存在"), 404)
+            return page(pages.lost(T("page.none")), 404)
         return page(pages.find())
 
     @api.post("/sponsor/card/find", dependencies=[public("凭订单号打开谢礼页，限制尝试次数")])
@@ -211,9 +212,10 @@ def build(host, book: Book) -> APIRouter:
     def file(key: str, what: str, db: Db):
         """谢礼页上的一张图，或者一组图的压缩包"""
         body, kind, name = book.gifts.file(db, key, what)
+        name = quote(i18n.local(name))
         how = "attachment" if kind == "application/zip" else "inline"
         if not isinstance(body, bytes):
-            return StreamingResponse(body, media_type=kind, headers={**QUIET, "Cache-Control": "no-store", "Content-Disposition": f"{how}; filename*=UTF-8''{quote(name)}"})
-        return Response(body, media_type=kind, headers={**QUIET, "Cache-Control": "private, max-age=600", "Content-Disposition": f"{how}; filename*=UTF-8''{quote(name)}"})
+            return StreamingResponse(body, media_type=kind, headers={**QUIET, "Cache-Control": "no-store", "Content-Disposition": f"{how}; filename*=UTF-8''{name}"})
+        return Response(body, media_type=kind, headers={**QUIET, "Cache-Control": "private, max-age=600", "Content-Disposition": f"{how}; filename*=UTF-8''{name}"})
 
     return api

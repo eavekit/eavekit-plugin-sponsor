@@ -29,6 +29,7 @@ cards = Table(
     Column("who", Text),  # 发给谁，封好，发出去就清空
     Column("state", String(8), nullable=False, index=True),  # wait 等人看名字，ready 排着，unsure 不知道对方收到没有，failed 没发成，hand 要自己发，sent 发了，gone 撤掉了
     Column("why", String(60), nullable=False, server_default=""),
+    Column("other", Text),  # why 的其他语言
     Column("auto", Integer),  # 1 是链接已经由爱发电的自动回复发给对方了，不用再发
     Column("person", String(200), index=True),  # 对方编号算出来的指纹，用来认出同一个人的几笔
     Column("months", Integer),  # 一次付了几个月
@@ -68,5 +69,6 @@ pulse = Table(
     Column("blank", String(20)),  # 上次查的时候，留空怎么算
     Column("since", BigInteger),  # 那种算法从什么时候起，毫秒
     Column("halt", String(200)),  # 上次往爱发电方案里追加没成的原因，写着就不再自动补
+    Column("halted", Text),  # halt 的其他语言
     Column("before", Text),  # 那次追加前方案里的内容，封好
 )

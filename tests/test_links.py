@@ -315,3 +315,40 @@ def test_stops_after_refusals(on, owner, afdian):
     owner.post("/admin/sponsor/links/check")
     tick(on)
     assert left(owner) == 20 and said(on) == {}
+
+
+def test_in_english(on, afdian):
+    """存的是中文，英文的人看到英文。告警、卡没发成的原因、方案没补成的原因、测试连接和谢礼页都一样。"""
+    on.site.languages = ("zh-CN", "en")
+    zh, en = on.client("sponsor:manage"), on.client("sponsor:manage", **{"Accept-Language": "en"})
+    links = en.post("/admin/sponsor/links", json=THIS).json()["links"]
+    buy(afdian, link=links[0], note="名单：微信小明")
+    buy(afdian, "20261225020000", link="", note="")
+    tick(on)
+    got, same = en.get("/admin/sponsor").json(), zh.get("/admin/sponsor").json()
+    assert got["waiting"][0]["doubts"][0] == "May be contact information" and same["waiting"][0]["doubts"][0] == "可能是联系方式"
+    assert got["tiers"] == ["¥5: Thank-you card", "¥15: Name wallpaper", "¥88: Lantern"] and got["blank"] == "Keep private"
+    assert "No automatic reply" in str(got["cards"]) and "没有收到" in str(same["cards"])
+    afdian.wrong["update-plan-reply"] = BAD
+    for _ in range(3):
+        last = en.post(FILL, json=THIS)
+    assert last.json()["detail"].startswith("Couldn't add links. The plan wasn't changed: Afdian says the request is incomplete (code 400001). Afdian says: params")
+    assert en.get("/admin/sponsor").json()["halt"]["why"].startswith("Afdian refused to add links 3 times in a row")
+    assert zh.get("/admin/sponsor").json()["halt"]["why"].startswith("爱发电连续 3 次拒绝追加")
+    assert said(on)["sponsor fill"].to("en").startswith("Couldn't add thank-you page links")
+    assert "Afdian API" in [x["name"] for x in en.post("/admin/sponsor/check").json()["items"]]
+    where = f"/sponsor/card/{KEY.findall(links[0])[0]}"
+    page = on.client(None, **{"Accept-Language": "en"}).get(where).text
+    assert '<html lang="en">' in page and "A kind passerby" in page and "Save thank-you card" in page and "谢谢你，" not in page
+    assert '<html lang="zh-CN">' in on.client(None).get(where).text
+    assert "find this order. Check the order number" in on.client(None, **{"Accept-Language": "en"}).post("/sponsor/card/find", content="number=1").text
+
+
+def test_private_message_failure_in_english(lab, afdian):
+    """私信没发成的原因存了两种语言，再看时照看的人的语言给。"""
+    lab.site.languages = ("zh-CN", "en")
+    lab.site.stored |= {"sponsor_card": "2026-12-25", "sponsor_card_at": "https://admin.example.com/"}
+    en, afdian.telling = lab.client("sponsor:manage", **{"Accept-Language": "en"}), (404, {}, "")
+    assert en.post("/admin/sponsor/card/try").json()["detail"] == "Couldn't send: Afdian returned error 404"
+    assert en.get("/admin/sponsor").json()["cards"][0]["why"] == "Afdian returned error 404"
+    assert lab.client("sponsor:manage").get("/admin/sponsor").json()["cards"][0]["why"] == "爱发电返回错误 404"

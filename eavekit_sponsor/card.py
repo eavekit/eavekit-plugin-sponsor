@@ -93,7 +93,7 @@ class Scene(NamedTuple):
 
 CARD, YEAR = Scene("background.bin", W, H, TIMES), Scene("year.bin", W, H, TIMES)
 WALLS = {"phone": Scene("phone.bin", 240, 520, 6), "desk": Scene("desk.bin", 480, 270, 8)}  # 1440×3120 和 3840×2160
-YEARS = "一两三四五六七八九十"
+YEARS = "一两三四五六七八九十"  # i18n: 画在图上的字，和底图是一套，固定用中文
 _one = threading.Lock()  # 一次只画一张，免得几个人一起打开时占满内存
 
 
@@ -143,7 +143,7 @@ def _paint(scene: Scene, words: list[tuple]) -> bytes:
 
 def _card(scene: Scene, name: str, below: tuple[str, str], day: str, by: str) -> bytes:
     big, rows = lines(name)
-    words, y = [("谢谢你", 12, 12, PLAIN, 1)], 30
+    words, y = [("谢谢你", 12, 12, PLAIN, 1)], 30  # i18n: 画在图上
     for row in rows[:ROWS]:
         words.append((row, 12, y, NAME, big))
         y += 12 * big + 3
@@ -153,13 +153,13 @@ def _card(scene: Scene, name: str, below: tuple[str, str], day: str, by: str) ->
 @lru_cache(8)
 def draw(name: str, day: str, by: str = "") -> bytes:
     """day 写成 2026-12-25，不知道是空的。by 是落款，空着就不写。"""
-    return _card(CARD, name, ("和我一起修好了", "这段屋檐"), day, by)
+    return _card(CARD, name, ("和我一起修好了", "这段屋檐"), day, by)  # i18n: 画在图上
 
 
 @lru_cache(4)
 def year(name: str, many: int, day: str, by: str = "") -> bytes:
     """满几年的周年卡。"""
-    return _card(YEAR, name, ("这盏灯亮了", f"整整{YEARS[many - 1] if many <= len(YEARS) else f' {many} '}年"), day, by)
+    return _card(YEAR, name, ("这盏灯亮了", f"整整{YEARS[many - 1] if many <= len(YEARS) else f' {many} '}年"), day, by)  # i18n: 画在图上
 
 
 @lru_cache(4)
@@ -171,7 +171,7 @@ def wall(kind: str, name: str) -> bytes:
     for row in rows:
         words.append((row, (scene.wide - _wide(row) * big) // 2, y, NAME, big))
         y += 12 * big + 2
-    return _paint(scene, [*words, ("点亮了这盏灯", (scene.wide - _wide("点亮了这盏灯")) // 2, y, PLAIN, 1)])
+    return _paint(scene, [*words, ("点亮了这盏灯", (scene.wide - _wide("点亮了这盏灯")) // 2, y, PLAIN, 1)])  # i18n: 画在图上
 
 
 @lru_cache(64)

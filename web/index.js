@@ -1,5 +1,6 @@
 // 赞助名单的前端：只有逻辑，页面由站点写。界面上的几块由站点传进来
 import { definePlugin } from 'eavekit-web'
+import { words } from './text.js'
 
 export const sponsorPlugin = ({ blocks = [] } = {}) => definePlugin({ name: 'sponsor', protocol: '0.1', blocks })
 
@@ -15,7 +16,9 @@ const savePlans = async ({ api, saveSetting }, change) => {
 }
 
 // host.api 和 host.saveSetting 见协议第 10 节。没有 saveSetting 的，不能用 addPlan 和 dropPlan
-export const createSponsor = ({ api, saveSetting }) => ({
+export const createSponsor = host => {
+  const { api, saveSetting } = host, t = words(host)
+  return {
   // { missing, auto, blank, told, card, by, from, last, error, list_error, waiting: [{ id, day, amount, note, nick, name, doubts }], added: [{ id, name, day, amount, on }],
   //   cards: [{ id, name, day, amount, test, page, state, why, said, link, words }],
   //   plans: [{ id, name, left }], plan_wrong, fill, halt: { why, before }, reply_error, find, gifts: [{ id, title, least, month, files, size }] }，state 是 wait 等你看名字、ready 排着、unsure 不知道收到没有、failed 没发成、hand 要自己发、sent 发了；plans 是设了谢礼页的方案，left 是还剩几条链接；plan_wrong 是设置里认不出的方案；halt 是上次追加没成的原因和追加前的内容；find 是用订单号打开的网址；page 是有谢礼页；test 是测试发的；said 是没发成时爱发电的说明
@@ -36,9 +39,9 @@ export const createSponsor = ({ api, saveSetting }) => ({
   /** 添加一个方案，存进设置 */
   addPlan: async text => {
     const id = planOf(text)
-    if (!id) throw new Error('方案 ID 格式错误，应为 32 位的数字和小写字母')
+    if (!id) throw new Error(t('plan.form'))
     await savePlans({ api, saveSetting }, all => {
-      if (all.includes(id)) throw new Error('此方案已添加')
+      if (all.includes(id)) throw new Error(t('plan.twice'))
       return [...all, id]
     })
   },
@@ -50,4 +53,5 @@ export const createSponsor = ({ api, saveSetting }) => ({
   sendCard: (id, name) => api.post(`/admin/sponsor/card/${id}/send`, { name }),
   doneCard: id => api.post(`/admin/sponsor/card/${id}/done`),
   dropCard: id => api.post(`/admin/sponsor/card/${id}/drop`)
-})
+  }
+}
