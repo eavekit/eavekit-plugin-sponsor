@@ -30,7 +30,7 @@
 
 ## 安装和开关
 
-需要协议 0.1、框架 0.1.32，支持 SQLite、PostgreSQL、MySQL 和 MariaDB，创建插件时无需参数。站点每分钟调用一次 `kit.run_tasks(db)`。
+需要协议 0.1、框架 0.1.33，支持 SQLite、PostgreSQL、MySQL 和 MariaDB，创建插件时无需参数。站点每分钟调用一次 `kit.run_tasks(db)`。
 
 ```bash
 pip install vendor/*.whl
@@ -243,7 +243,7 @@ people:
 
 ## 升级记录
 
-### 0.3.2
+### 0.3.3
 
 各版本的更新内容、升级方法和能否回退，见 [CHANGELOG.md](CHANGELOG.md)。
 

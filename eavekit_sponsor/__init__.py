@@ -11,7 +11,7 @@ from .names import NO
 from .service import Book
 from .store import meta
 from .text import T
-from .told import ASK, HIDE, NICK
+from .told import ASK, HIDE, NICK, SAID
 
 log = logging.getLogger("eavekit.sponsor")
 WATCH = "加微信, 加QQ, 代写, 代开, 发票, 贷款, 博彩, 赌, 彩票, 色情, 约炮, 翻墙, 官方, 站长, 管理员"  # i18n: 存成设置的默认值
@@ -22,7 +22,7 @@ class Sponsor(Plugin):
     title = "赞助名单"
     tags = ("网站", "内容", "通知")
     protocol = "0.1"
-    version = "0.3.2"
+    version = "0.3.3"
     project = "eavekit/eavekit-plugin-sponsor"
     depends = ("eavekit/eavekit-plugin-safety >=0.1,<0.2", "eavekit/eavekit-plugin-publish >=0.2,<0.3")
     needs = ("vault", "content", "step_up")
@@ -36,7 +36,7 @@ class Sponsor(Plugin):
         Setting("sponsor_token", T("set.token"), "", T("set.token.help"), secret=True, careful=True),
         Setting("sponsor_since", T("set.since"), "", T("set.since.help")),
         Setting("sponsor_blank", T("set.blank"), HIDE, T("set.blank.help"),
-                choices=(HIDE, ASK, NICK), careful=(ASK, NICK)),
+                choices=(HIDE, ASK, NICK), labels=SAID, careful=(ASK, NICK)),
         Setting("sponsor_hide", T("set.hide"), ", ".join(NO),
                 T("set.hide.help"), many=True),
         Setting("sponsor_auto", T("set.auto"), False, T("set.auto.help"), careful=(True,)),
