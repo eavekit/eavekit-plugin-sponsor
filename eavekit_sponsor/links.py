@@ -7,12 +7,13 @@ import secrets
 from hashlib import sha256
 
 from eavekit import Refuse
+from eavekit.i18n import again, told
 from sqlalchemy import delete, func, insert, select, update
 
 from .afdian import Order, Refused, Trouble
 from .store import cards, pulse
 from .store import links as t
-from .text import T, again, told
+from .text import T
 
 log = logging.getLogger("eavekit.sponsor")
 BATCH, LOW, MOST = 20, 5, 200  # 一次补几条，少于几条提醒，一个方案没用的最多攒几条

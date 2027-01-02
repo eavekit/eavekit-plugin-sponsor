@@ -9,13 +9,14 @@ import time
 from hashlib import sha256
 
 from eavekit import Refuse
+from eavekit.i18n import again, join, told
 from sqlalchemy import func, insert, select, update
 
 from . import card, names
 from .afdian import Order, Refused, Trouble
 from .links import SOON, Links
 from .store import cards as t
-from .text import T, again, join, told
+from .text import T
 
 log = logging.getLogger("eavekit.sponsor")
 NAME, WHO = "sponsor.card", "sponsor.who"  # 加密的用途，定了不能改
